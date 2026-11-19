@@ -1,64 +1,75 @@
 # Tenant config + secrets
 
-How Harris vs client tenants differ **without forking** HT Stack.
+How preference and secrets are laid out for a tenant repo.
 
-## Ownership buckets
+## Ownership
 
-| Bucket | Examples | Who owns forge / board / wiki / agent licenses |
-| --- | --- | --- |
-| **Factory** | `ht-stack`, `hts` | Harris |
-| **Harris products** | Exodus, landing | Harris |
-| **Client assets** | Client apps, their Linear/Notion, their agent seats | Client |
-
-Exodus dogfood proves **factory → Harris product**. It is not a stand-in for client ownership.
+New inits always write `ownership: client`. The tenant owns forge, board, wiki, warehouse, and agent licenses. Older configs may still contain `factory` or `harris-product`; `hts init` overwrites to `client` when it rewrites preference.
 
 ## Opinionated vs preference
 
 | Kind | Examples | Rule |
 | --- | --- | --- |
 | **Opinionated** (HT Stack) | `hts.stack.yaml` layout, prompts, `hts doctor` checks, loop playbook | Shipped defaults; safe to overwrite with `hts` upgrades when documented |
-| **Preference** (tenant/user) | harness, runner (`local` \| `cloud`), model, forge host, modules on/off, board/wiki targets | Never silently override |
+| **Preference** (tenant/user) | harness, runner (`local` \| `cloud`), forge host, modules on/off, board/wiki targets | Never silently override |
 
-BYO agents: the **harness/runner/model** are preference (which “brain”). HT Stack supplies **context** (opinionated fact), not the model.
+BYO agents: harness/runner are preference. The model stays with the harness. HT Stack supplies context, not the model.
 
 ## Where config lives
 
 | Concern | Path | Git |
 | --- | --- | --- |
 | Modules on/off | `hts.stack.yaml` | commit |
-| Preference (harness, runner, model, forge, ownership) | `.hts/config.yaml` | commit team defaults if shared; else local |
+| Preference (harness, runner, forge, ownership) | `.hts/config.yaml` | commit team defaults if shared; else local |
 | HT Stack secrets (Notion token, etc.) | `.hts/secrets.env` | **never** |
 | Example secret keys | `.hts/secrets.env.example` | commit |
-| Notion pointers (v1) | `.hts/notion.yaml` | commit ids; tokens only via secrets/env |
-| Beads / Linear API key | `.beads/config.local.yaml` | **never** (beads local override) |
+| Knowledge tree + Existing docs links | `.hts/knowledge.yaml` | commit |
+| Notion token (kb store) | `.hts/secrets.env` | **never** |
+| Linear team / project ID (lifecycle) | `.hts/lifecycle.yaml` | commit |
+| Linear API key (lifecycle) | `.beads/config.local.yaml` or `.beads/.env` | **never** |
 | Cloud runners | Host / Cursor Cloud / harness env | not in git |
 
-**Secrets live with the consumer:** Linear for `bd` stays under `.beads/`; Notion/hts under `.hts/`.
+Secrets live with the consumer: Linear for `bd` under `.beads/`; Notion/hts under `.hts/`.
 
 ## Dual runner
 
-- `runner: local` — agent on an operator machine; PRs via that user’s `gh`/git auth.
-- `runner: cloud` — agent in a cloud harness; **BYO**: the tenant’s own cloud agent driver (their Cursor/Claude/… org), not necessarily Harris-hosted.
+- `runner: local` — agent on an operator machine; PRs via that user’s forge CLI/token (`gh` / `glab` / Bitbucket).
+- `runner: cloud` — agent in a cloud harness; BYO cloud driver (their Cursor/Claude/… org).
 
-GitHub App is **optional** (unattended bot identity). Default PR path = tenant agent git auth. Humans merge until trusted.
+Default PR path = tenant agent git auth. Humans merge until trusted.
 
-## Forge (prototype)
+## Forge
 
-GitHub only in code paths. Multi-forge (GitLab/Bitbucket) is documented as future client-owned reality — no fake forge abstraction until a second backend is real.
+`github`, `gitlab`, and `bitbucket` are first-class. `hts init` detects forge from the local `origin` remote when present and writes `.hts/forge.yaml`. Doctor checks CLI/token presence (`gh` / `glab` / `BITBUCKET_TOKEN`) without printing secrets. Run `hts` in a local checkout — no remote clone step.
 
 ## Guided entry: `hts init`
 
 Interactive `hts init` (TTY, not `--headless` / `--json`) asks:
 
-1. Target repo path (pointing)
+1. Target repo path
 2. Ownership bucket
-3. Harness + runner (+ model hint, forge preference)
+3. Harness + runner + forge (defaults from local origin when detected)
 4. Modules to enable
 5. Whether to run `hts setup <harness>`
 
-It then writes preference, enables modules, optional setup, and a reusable `.hts/profile.yaml` for later `--headless -f` runs.
+It writes preference, enables modules, optional setup, and a reusable `.hts/profile.yaml` for later `--headless -f` runs.
 
 ## Doctor
 
 `hts doctor` checks that required files/keys **exist** (and that secret files are gitignored). It must **never print secret values**.
 
+## Lifecycle (`lifecycle`)
+
+Optional as a whole, not piecemeal: if a repo takes it, it gets **beads + Linear**. No alternative tracker — Linear’s AI integration is the reason. The Linear workspace is tenant-owned, like the rest of their systems.
+
+`hts enable lifecycle` runs `bd init` (non-interactive, idempotent), installs bd agent guidance for the chosen harnesses, and pushes `.hts/lifecycle.yaml` plus state-mapping defaults into bd’s config. `bd init` commits on its own; hts undoes that commit so the files stay **staged** for the operator — hts never commits to a client repo.
+
+`hts sync [--pull | --push] [--dry-run]` runs `bd linear sync`. Older manifests that enabled `sdlc`, `beads`, or `linear` are read as `lifecycle`.
+
+## Knowledge (`knowledge`)
+
+Configured in `.hts/knowledge.yaml`. The tree is `knowledge/` (agent-facing slivers). Existing product docs (`docs/`, `kb/`, …) are linked, not copied. `hts discover` re-runs detection. Older `kb` / `docs` / `notion` names map to `knowledge`.
+
+## See also
+
+- [Engagement model](./engagement-model.md) — tenant-owned data, enrich-in-place, shapes

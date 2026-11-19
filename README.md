@@ -1,18 +1,15 @@
 # HT Stack
 
-Harris Technology Consulting’s internal tool for spinning up **AI processes** on new or existing work.
+CLI and factory for spinning up AI-process tooling on a target repo.
 
-`hts` is the CLI; this repo (`ht-stack`) is where we build it. We install once, then `hts init` into a target project — same shape as modern dev platforms (CLI + agent setup). **We don’t sell the model or harness.** The product is the surrounding context and tooling; we plug into whatever agent runtime the business already runs (Claude, Codex, Cursor, T3, …).
+`hts` installs once, then `hts init` into a project. It ships context, modules, and harness adapters. It does not sell or bundle the model. Plug into whatever agent runtime you already run (Claude, Codex, Cursor, T3, …).
 
-The delivery motion we sell: work inside the organization efficiently and retool work into AI-ready workflows. This binary is how Harris repeats that.
+## Status
 
-## Current state
-
-- Public factory repo: [`Harris-Technology-Consulting/ht-stack`](https://github.com/Harris-Technology-Consulting/ht-stack).
-- Beads ↔ Linear sync is wired for Harris tracking.
-- **`hts` CLI** supports interactive `init`, `enable`, `discover`, `doctor`, `prime`, `setup`.
-- `scripts/install.sh` installs a Release binary when published, otherwise clones source and wraps with bun.
-- Master + discovery prompts live in `prompts/`.
+- Repo: [`Harris-Technology-Consulting/ht-stack`](https://github.com/Harris-Technology-Consulting/ht-stack)
+- CLI: `init`, `enable`, `discover`, `doctor`, `prime`, `setup`, `sync`
+- Install script prefers a Release binary; otherwise clones this repo and wraps with bun
+- Agent prompts live in `prompts/`
 
 ## Install
 
@@ -20,81 +17,76 @@ The delivery motion we sell: work inside the organization efficiently and retool
 curl -fsSL https://raw.githubusercontent.com/Harris-Technology-Consulting/ht-stack/master/scripts/install.sh | bash
 ```
 
-Ensure `~/.local/bin` is on your `PATH`, then:
+Put `~/.local/bin` on your `PATH`, then:
 
 ```bash
 hts version
-cd /path/to/exodus && hts init
+cd /path/to/your-app && hts init
 ```
 
-**From this repo (dev):**
+**Dev (this checkout):**
 
 ```bash
 bun install
-./bin/hts version
+bun run link:local   # ~/.local/bin/hts → this tree
+hts version
 ```
 
+Rerun the curl install to switch back to the published binary.
 
 ## Quick start
 
 ```bash
-# interactive — asks target path, ownership, harness/runner, modules, then enable+setup
+# run inside a local checkout
 cd their-app && hts init
-
-# unattended / agents
-hts init --headless -f profile.yaml
 ```
 
-`hts init` is the guided entrypoint (pointing + prefs). `--headless` skips prompts; use a profile to enable modules/setup without a TTY.
+Engagement shapes: `existing` | `discovery` | `greenfield`. Run in a local folder/checkout. Tenants own their data; enrichment and apps run in their environment. Model choice stays with the harness.
 
-## Commands (target)
+## Commands
 
 | Command | Purpose |
 | --- | --- |
 | `hts init` | Scaffold or plug into a git repo |
 | `hts enable` | Turn modules on (idempotent) |
-| `hts discover` | Business intake → needs / starter tickets |
+| `hts discover` | Detect Existing docs and seed `knowledge/` (same step init runs; re-runnable) |
 | `hts doctor` | Healthcheck |
 | `hts prime` | Print factory context for agents |
-| `hts setup` | Install agent skill/hooks for a harness |
+| `hts setup` | Install agent skill/hooks for one or more harnesses |
+| `hts sync` | Sync beads ↔ Linear (`--pull` / `--push` / `--dry-run`) |
 
 Flags: `--headless`, `-f profile.yaml`, `--json`.
 
 ## Modules
 
-| Module | Notes |
-| --- | --- |
-| `beads` | Local issue graph / agent task memory |
-| `linear` | Board sync |
-| `agents` | Harness adapters + instruction files |
-| `docs` | Doc scaffolds |
-| `kb` | Knowledge-base scaffolds *(planned)* |
-| `app` | App scaffolds *(planned)* |
-| `notion` | Durable specs pointer *(planned)* |
-| `wizard` | Guided setup flow *(planned)* |
+| Module | Brand | Notes |
+| --- | --- | --- |
+| `knowledge` | Knowledge | `knowledge/` slivers; links to Existing docs |
+| `data` | Data | Tenant warehouse pointers; enrich-in-place (`HT_ENRICHED`) |
+| `lifecycle` | Lifecycle | beads (agents) + Linear (humans): tickets, PRs, CI loop |
 
-Project footprint stays small (`hts.stack.yaml` + harness files) — do not vendor this factory repo into client apps.
+Footprint stays small (`hts.stack.yaml` + harness files). Do not vendor this factory into apps.
 
 ## Agents
 
 ```bash
-hts setup claude|codex|cursor|t3
+hts setup cursor claude   # cursor | claude | codex | t3
 ```
 
-These are **adapters** into licenses/harnesses they already pay for. HT Stack ships context, tickets, prompts, and modules — not the brain. Bring-your-own agent remains the long-term default as the surface widens.
+Adapters into licenses you already pay for. HT Stack is context, tickets, prompts, and modules — not the brain.
 
 ## Secrets + tenant config
 
-See [`docs/tenant-config.md`](docs/tenant-config.md).
+See [`docs/tenant-config.md`](docs/tenant-config.md) and [`docs/engagement-model.md`](docs/engagement-model.md).
 
-- **Preference** (harness, runner, ownership, forge): `.hts/config.yaml`
-- **HT Stack secrets**: `.hts/secrets.env` (gitignored); example at `.hts/secrets.env.example`
-- **Linear for beads**: `.beads/config.local.yaml` (gitignored) — secrets live with the consumer
+- Preference (harness, runner, forge; ownership always client): `.hts/config.yaml`
+- Detected origin (optional): `.hts/forge.yaml`
+- HT Stack secrets: `.hts/secrets.env` (gitignored); example at `.hts/secrets.env.example`
+- Linear API key (`lifecycle`): `.beads/config.local.yaml` or `.beads/.env` (gitignored); team ID in `.hts/lifecycle.yaml`
 - Cloud runners: same keys in harness/Cloud env
 - `hts doctor` checks presence; never prints values
 
 ## Modes
 
-- **In-repo** — default; plug into the git root, non-destructive
-- **Headless** — no TTY; profile / flags / env / secrets only
-- **Discovery-first** — intake when needs (or repo access) aren’t clear yet
+- **In-repo** — default; plug into a local git root, non-destructive
+- **Discovery-first** — scaffold intake when needs aren’t clear yet

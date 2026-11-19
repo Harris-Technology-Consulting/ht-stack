@@ -2,13 +2,14 @@
   "name": "hts",
   "version": "0.1.0",
   "private": true,
-  "description": "HT Stack CLI — Harris internal tool for spinning up AI processes",
+  "description": "HT Stack CLI \u2014 spin up AI-process tooling on a target repo",
   "type": "module",
   "bin": {
     "hts": "./bin/hts"
   },
   "scripts": {
     "hts": "bun run src/cli.ts",
+    "link:local": "./scripts/link-local.sh",
     "build": "bun build --compile --outfile=dist/hts ./src/cli.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test"

@@ -22,12 +22,12 @@ export type ForgeName = (typeof FORGES)[number];
 export type TenantPreference = {
   version: 1;
   ownership: OwnershipBucket;
-  harness: HarnessName;
+  /** Agent harnesses this repo is set up for (BYO brains); at least one. */
+  harnesses: HarnessName[];
   runner: RunnerMode;
-  /** Optional model hint for the harness; empty = harness default. */
+  /** Unused — model is chosen in the harness, not by hts. Kept empty for compat. */
   model: string;
   forge: ForgeName;
-  /** Display / docs only in v1 — GitHub is the only implemented forge. */
   forgeNote?: string;
 };
 
@@ -42,12 +42,12 @@ export type SecretCheck = {
 export function defaultPreference(partial?: Partial<TenantPreference>): TenantPreference {
   return {
     version: 1,
-    ownership: "harris-product",
-    harness: "cursor",
+    ownership: "client",
+    harnesses: ["cursor"],
     runner: "local",
     model: "",
     forge: "github",
-    forgeNote: "Prototype implements GitHub only; gitlab/bitbucket are reserved preference values.",
+    forgeNote: "github | gitlab | bitbucket — detect from git origin; auth via gh/glab/tokens",
     ...partial,
   };
 }
@@ -73,11 +73,11 @@ export function serializePreference(p: TenantPreference): string {
     `# HT Stack tenant preference (not secrets)`,
     `# Opinionated layout/prompts live elsewhere; do not put API keys here.`,
     `version: ${p.version}`,
-    `ownership: ${p.ownership}  # factory | harris-product | client`,
-    `harness: ${p.harness}  # ${HARNESSES.join(" | ")}`,
+    `ownership: ${p.ownership}  # always client for new inits`,
+    `harnesses: [${p.harnesses.join(", ")}]  # any of: ${HARNESSES.join(", ")}`,
     `runner: ${p.runner}  # local | cloud (BYO cloud driver OK)`,
-    `model: ${JSON.stringify(p.model)}  # empty = harness default`,
-    `forge: ${p.forge}  # github implemented; others preference-only for now`,
+    `model: ""  # harness-owned; hts does not set a model`,
+    `forge: ${p.forge}  # github | gitlab | bitbucket`,
   ];
   if (p.forgeNote) lines.push(`forgeNote: ${JSON.stringify(p.forgeNote)}`);
   lines.push("");
@@ -90,10 +90,8 @@ export function parsePreference(raw: string): TenantPreference {
   if (ownership && (OWNERSHIP_BUCKETS as readonly string[]).includes(ownership[1])) {
     base.ownership = ownership[1] as OwnershipBucket;
   }
-  const harness = /(?:^|\n)harness:\s*([a-z0-9-]+)/.exec(raw);
-  if (harness && (HARNESSES as readonly string[]).includes(harness[1])) {
-    base.harness = harness[1] as HarnessName;
-  }
+  const harnesses = parseHarnessList(raw);
+  if (harnesses.length) base.harnesses = harnesses;
   const runner = /(?:^|\n)runner:\s*([a-z]+)/.exec(raw);
   if (runner && (RUNNERS as readonly string[]).includes(runner[1])) {
     base.runner = runner[1] as RunnerMode;
@@ -107,6 +105,22 @@ export function parsePreference(raw: string): TenantPreference {
   const forgeNote = /(?:^|\n)forgeNote:\s*"([^"]*)"/.exec(raw);
   if (forgeNote) base.forgeNote = forgeNote[1];
   return base;
+}
+
+/** Reads `harnesses: [a, b]`, a `harnesses:` block list, or the legacy single `harness: a`. */
+export function parseHarnessList(raw: string): HarnessName[] {
+  const known = (v: string): v is HarnessName => (HARNESSES as readonly string[]).includes(v);
+  const inline = /(?:^|\n)harnesses:\s*\[([^\]]*)\]/.exec(raw);
+  if (inline) return inline[1].split(",").map((s) => s.trim().replace(/['"]/g, "")).filter(known);
+  const block = /(?:^|\n)harnesses:\s*\n((?:\s*-\s*.+\n?)*)/.exec(raw);
+  if (block) {
+    return block[1]
+      .split("\n")
+      .map((l) => /^\s*-\s*([a-z0-9-]+)/.exec(l)?.[1] ?? "")
+      .filter(known);
+  }
+  const legacy = /(?:^|\n)harness:\s*([a-z0-9-]+)/.exec(raw);
+  return legacy && known(legacy[1]) ? [legacy[1]] : [];
 }
 
 export function loadPreference(root: string): TenantPreference | null {
@@ -128,6 +142,12 @@ export function secretsExampleBody(): string {
     "",
     "# Linear for HT Stack helpers (bd still prefers .beads/config.local.yaml)",
     "# LINEAR_API_KEY=",
+    "",
+    "# Forge auth (optional if gh/glab CLI already logged in)",
+    "# GITHUB_TOKEN=",
+    "# GITLAB_TOKEN=",
+    "# BITBUCKET_TOKEN=",
+    "# BITBUCKET_USERNAME=",
     "",
   ].join("\n");
 }
@@ -182,56 +202,16 @@ function envHas(key: string): boolean {
   return typeof v === "string" && v.length > 0;
 }
 
-function beadsLinearConfigured(root: string): boolean {
-  const local = readTextIfExists(join(root, ".beads", "config.local.yaml")) || "";
-  if (/api_key\s*:/.test(local) && !/api_key\s*:\s*['"]?\s*$/.test(local)) return true;
-  // common env fallbacks — presence only
-  return envHas("LINEAR_API_KEY") || envHas("BD_LINEAR_API_KEY");
-}
 
 /**
  * Presence checks only — never returns secret values.
  */
-export function checkSecrets(
-  root: string,
-  opts: { linearEnabled: boolean; notionEnabled: boolean },
-): SecretCheck[] {
+export function checkSecrets(root: string): SecretCheck[] {
   const checks: SecretCheck[] = [];
   const secretsFile = secretsPath(root);
   const fileKeys = pathExists(secretsFile)
     ? parseEnvKeys(readTextIfExists(secretsFile) || "")
     : new Set<string>();
-
-  const hasNotion =
-    fileKeys.has("NOTION_API_KEY") || envHas("NOTION_API_KEY") || envHas("NOTION_TOKEN");
-  checks.push({
-    id: "notion_api_key",
-    required: opts.notionEnabled,
-    present: hasNotion,
-    source: ".hts/secrets.env or env",
-    detail: opts.notionEnabled
-      ? hasNotion
-        ? "Notion API key present"
-        : "Notion enabled but NOTION_API_KEY missing"
-      : hasNotion
-        ? "Notion key present (module not enabled)"
-        : "Notion key not required",
-  });
-
-  const linearOk = beadsLinearConfigured(root) || fileKeys.has("LINEAR_API_KEY") || envHas("LINEAR_API_KEY");
-  checks.push({
-    id: "linear_api_key",
-    required: opts.linearEnabled,
-    present: linearOk,
-    source: ".beads/config.local.yaml (preferred) or env / .hts/secrets.env",
-    detail: opts.linearEnabled
-      ? linearOk
-        ? "Linear credentials present"
-        : "Linear enabled but no local/env key detected"
-      : linearOk
-        ? "Linear credentials present (module not enabled)"
-        : "Linear key not required",
-  });
 
   checks.push({
     id: "hts_secrets_file",

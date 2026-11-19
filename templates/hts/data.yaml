@@ -1,0 +1,13 @@
+# Client-owned data plane pointers (no secrets here)
+# Enrichment runs IN their account — raw data stays theirs.
+version: 1
+engine: snowflake  # snowflake | postgres | bigquery | other
+# Non-secret connection prefs:
+account: ""          # snowflake account locator / host
+host: ""             # postgres host (if engine=postgres)
+database: ""
+schema_source: ""    # where raw/source lives (client-owned)
+schema_enrich: "HT_ENRICHED"  # where we add enrichment layers
+warehouse: ""        # snowflake warehouse name (optional)
+role: ""             # least-privilege role for agents/CI
+notes: "Client owns data; HT Stack adds enrich-in-place layers and apps."

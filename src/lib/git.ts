@@ -1,3 +1,4 @@
+import { HtsError } from "./errors.ts";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { pathExists } from "./fs.ts";
@@ -26,7 +27,9 @@ export function ensureGitRepo(cwd: string): { root: string; created: boolean } {
   if (existing) return { root: existing, created: false };
   const init = runGit(["init"], cwd);
   if (!init.ok) {
-    throw new Error(`git init failed: ${init.stderr || init.stdout}`);
+    throw new HtsError(`git init failed in ${cwd}: ${init.stderr || init.stdout}`, {
+      hint: "check the directory exists and is writable, and that git is installed",
+    });
   }
   return { root: cwd, created: true };
 }

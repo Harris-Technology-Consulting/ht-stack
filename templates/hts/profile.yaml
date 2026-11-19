@@ -1,13 +1,14 @@
 # Example headless profile for: hts init --headless -f profile.yaml
 target: "."
-ownership: harris-product
-harness: cursor
+engagement: existing
+ownership: client
+harnesses: [cursor]  # any of: cursor, claude, codex, t3
 runner: local
 model: ""
 forge: github
 setup: true
+discover: false
 modules:
-  - beads
-  - linear
-  - agents
-  - docs
+  - knowledge
+  - data
+  - lifecycle

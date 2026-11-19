@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { findGitRoot } from "../lib/git.ts";
 import {
   emptyManifest,
@@ -6,126 +5,102 @@ import {
   loadManifest,
   saveManifest,
 } from "../lib/manifest.ts";
-import { pathExists, writeFileIfAbsent, writeText, packageRoot, readText } from "../lib/fs.ts";
+import { ensureDataScaffold } from "../lib/data.ts";
+import { applyLinearConfig, initBeads, loadLinearFields } from "../lib/sdlc.ts";
+import { defaultPreference, loadPreference } from "../lib/tenant.ts";
 import type { CommandResult, GlobalFlags, ModuleName } from "../lib/types.ts";
-import { KNOWN_MODULES, PLANNED_MODULES } from "../lib/types.ts";
+import { KNOWN_MODULES, LEGACY_MODULES, REMOVED_MODULES, normalizeModules, PLANNED_MODULES } from "../lib/types.ts";
+import { seedKnowledge } from "../lib/kb.ts";
+import { usageError } from "../lib/errors.ts";
+import { out } from "../lib/color.ts";
 
 function parseModules(args: string[]): ModuleName[] {
   const mods = args.filter((a) => !a.startsWith("-")) as ModuleName[];
   for (const m of mods) {
     if (!KNOWN_MODULES.includes(m)) {
-      throw new Error(`Unknown module '${m}'. Known: ${KNOWN_MODULES.join(", ")}`);
+      throw usageError(`unknown module '${m}'`, `known modules: knowledge, data, lifecycle`);
     }
   }
   if (mods.length === 0) {
-    throw new Error(`Specify modules: ${KNOWN_MODULES.join(" ")}`);
+    throw usageError("no modules given", "e.g. hts enable knowledge data lifecycle");
   }
   return mods;
 }
 
-function enableBeads(root: string): string[] {
-  const notes: string[] = [];
-  // Prefer existing bd; we only scaffold ignore/local secret guidance.
-  if (!pathExists(join(root, ".beads"))) {
-    notes.push("beads: .beads/ not found — run `bd init` in this repo (hts does not vendor bd).");
-    writeFileIfAbsent(
-      join(root, ".hts", "examples", "beads.config.local.yaml.example"),
-      [
-        "# After `bd init`, copy to .beads/config.local.yaml (gitignored)",
-        "# linear:",
-        "#   api_key: lin_api_...",
-        "",
-      ].join("\n"),
-    );
-  } else {
-    notes.push("beads: .beads/ present");
-    writeFileIfAbsent(
-      join(root, ".beads", "config.local.yaml.example"),
-      [
-        "# Copy to config.local.yaml (gitignored) for local secrets",
-        "# linear:",
-        "#   api_key: lin_api_...",
-        "",
-      ].join("\n"),
-    );
+function enableLifecycle(root: string, warnings: string[]): string[] {
+  const pref = loadPreference(root) ?? defaultPreference();
+  const actions = initBeads(root, pref.harnesses);
+  actions.push(...applyLinearConfig(root));
+  if (!loadLinearFields(root).team_id) {
+    warnings.push("lifecycle: Linear team ID not set yet — https://linear.app/signup then set team_id in .hts/lifecycle.yaml");
   }
-  return notes;
+  return actions;
 }
 
-function enableAgents(root: string): string[] {
-  const skillSrc = join(packageRoot(), "templates", "agents", "hts", "SKILL.md");
-  const destDir = join(root, ".agents", "skills", "hts");
-  const dest = join(destDir, "SKILL.md");
-  if (pathExists(skillSrc)) {
-    writeText(dest, readText(skillSrc));
-    return [`agents: wrote ${dest}`];
-  }
-  return ["agents: template missing in factory — skipped skill install"];
-}
-
-function enableDocs(root: string): string[] {
-  const dest = join(root, "docs", "ht-stack.md");
-  const status = writeFileIfAbsent(
-    dest,
-    [
-      "# HT Stack notes",
-      "",
-      "This project is managed with `hts` (HT Stack).",
-      "",
-      "- Manifest: `hts.stack.yaml`",
-      "- Local prompts: `.hts/prompts/`",
-      "- Prefer `hts` / `bd` CLIs over inventing parallel trackers",
-      "",
-    ].join("\n"),
-  );
-  return status === "created" ? [`docs: created ${dest}`] : [`docs: ${dest} already present`];
-}
-
-function enableLinear(_root: string): string[] {
+function enableKnowledge(root: string): string[] {
+  const seeded = seedKnowledge(root);
   return [
-    "linear: enable via beads (`bd config` / `.beads/config.local.yaml`) — hts will not write API keys to git",
+    `knowledge: ${seeded.configPath}`,
+    `knowledge: ${seeded.indexPath}`,
+    seeded.existing.length
+      ? `knowledge: linked Existing docs in ${seeded.existing.join(", ")}`
+      : "knowledge: no Existing docs detected (fill knowledge/ as you go)",
   ];
 }
 
 export async function cmdEnable(flags: GlobalFlags, args: string[]): Promise<CommandResult> {
-  const modules = parseModules(args);
+  const requested = parseModules(args);
+  const modules = normalizeModules(requested);
   const root = findGitRoot(flags.cwd) || flags.cwd;
   let manifest = loadManifest(root) || emptyManifest();
   const actions: string[] = [];
   const planned: string[] = [];
+  const warnings: string[] = [];
+  for (const m of requested.filter((x) => LEGACY_MODULES.has(x))) {
+    warnings.push(`${m}: now part of \`${LEGACY_MODULES.get(m)}\` — enabling that instead`);
+  }
+  for (const m of requested.filter((x) => REMOVED_MODULES.has(x))) {
+    warnings.push(
+      m === "agents" ? "agents is not a layer — run `hts setup cursor|claude|codex|t3`" : `${m} is not an HT Stack layer`,
+    );
+  }
 
   for (const mod of modules) {
     if (PLANNED_MODULES.has(mod)) {
       planned.push(mod);
       manifest = enableModules(manifest, [mod], "planned — stub enabled in manifest only");
-      actions.push(`${mod}: marked enabled (planned module; no scaffold yet)`);
+      warnings.push(`${mod}: planned module — recorded in hts.stack.yaml only, no scaffold yet`);
       continue;
     }
     switch (mod) {
-      case "beads":
-        actions.push(...enableBeads(root));
+      case "lifecycle":
+        actions.push(...enableLifecycle(root, warnings));
         break;
-      case "agents":
-        actions.push(...enableAgents(root));
+      case "knowledge":
+        actions.push(...enableKnowledge(root));
         break;
-      case "docs":
-        actions.push(...enableDocs(root));
+      case "data": {
+        const data = ensureDataScaffold(root);
+        actions.push(...data.created.map((p) => `data: ${p}`));
+        if (!data.created.length) actions.push("data: .hts/data.yaml already present");
+        actions.push(`data: engine=${data.config.engine} enrich_schema=${data.config.schema_enrich} (enrich-in-place)`);
         break;
-      case "linear":
-        actions.push(...enableLinear(root));
-        break;
+      }
     }
     manifest = enableModules(manifest, [mod]);
   }
 
   const path = saveManifest(root, manifest);
+  const label = modules.length ? modules.map((m) => out.bold(m)).join(", ") : out.dim("(none)");
   return {
     ok: true,
     command: "enable",
-    message: `Enabled: ${modules.join(", ")}`,
-    data: { root, modules, actions, planned, manifest: path },
-    next: planned.length
-      ? [`Planned modules (${planned.join(", ")}) are stubs — see README Modules table`, `hts doctor`]
-      : [`hts doctor`, `hts prime`],
+    message: [
+      `${out.green("✓")} Enabled ${label}`,
+      ...actions.map((a) => `  ${out.dim("·")} ${a}`),
+    ].join("\n"),
+    warnings,
+    data: { root, modules, actions, planned, warnings, manifest: path },
+    next: ["hts doctor", "hts prime"],
   };
 }

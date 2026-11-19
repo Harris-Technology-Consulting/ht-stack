@@ -1,5 +1,6 @@
 import { join, resolve } from "node:path";
 import { ensureGitRepo } from "../lib/git.ts";
+import { detectForgeRemote, saveForgeRemote, isForgeName } from "../lib/forge.ts";
 import {
   emptyManifest,
   loadManifest,
@@ -19,77 +20,154 @@ import {
   loadPreference,
   defaultPreference,
   type TenantPreference,
-  OWNERSHIP_BUCKETS,
-  RUNNERS,
-  FORGES,
 } from "../lib/tenant.ts";
-import { canPrompt, askText, askChoice, askYesNo, askMulti } from "../lib/prompt.ts";
+import { canPrompt, askText, askChoice, askYesNo, askMulti, askSecret } from "../lib/prompt.ts";
+import { LINEAR_FIELDS, LINEAR_TOKEN, loadLinearFields, saveBeadsLocal, saveLinearFields } from "../lib/sdlc.ts";
+import { defaultKb, detectRepoSources, loadKb, saveKb, saveSecretEnv, type KbConfig } from "../lib/kb.ts";
 import { loadProfileFile, type InitProfile } from "../lib/profile.ts";
-import { HARNESSES, KNOWN_MODULES, type CommandResult, type GlobalFlags, type ModuleName } from "../lib/types.ts";
+import {
+  normalizeModules,
+  type CommandResult,
+  type EngagementShape,
+  type GlobalFlags,
+  type HarnessName,
+  type ModuleName,
+} from "../lib/types.ts";
 import { cmdEnable } from "./enable.ts";
 import { cmdSetup } from "./setup.ts";
-
-const DEFAULT_MODULES: ModuleName[] = ["beads", "linear", "agents", "docs"];
-
-function ownershipFromEnv(): TenantPreference["ownership"] | undefined {
-  const env = process.env.HTS_OWNERSHIP;
-  if (env === "factory" || env === "harris-product" || env === "client") return env;
-  return undefined;
-}
+import { cmdDiscover } from "./discover.ts";
+import { out } from "../lib/color.ts";
 
 async function collectInteractive(flags: GlobalFlags): Promise<InitProfile> {
-  console.log("HT Stack setup — answer to point this checkout.\n");
+  console.log(`${out.bold(out.cyan("HT Stack setup"))} ${out.dim("— Knowledge, Data, Lifecycle in this checkout.")}`);
+  console.log(out.dim("  ↑/↓ to move · space to toggle · enter for next step · ctrl+c to cancel\n"));
 
   const target = await askText("Target repo path", flags.cwd);
-  const ownership = await askChoice(
-    "Ownership bucket (who owns this repo / board / wiki)?",
-    OWNERSHIP_BUCKETS,
-    ownershipFromEnv() ?? "harris-product",
+  const engagement = await askChoice<EngagementShape>(
+    "Engagement shape",
+    [
+      { value: "existing", hint: "plug into the repo and data they already have" },
+      { value: "discovery", hint: "needs unclear — intake first, wire systems later" },
+      { value: "greenfield", hint: "new repo + DB they create; we scaffold app + data" },
+    ],
+    "existing",
   );
-  const harness = await askChoice("Agent harness (preference / BYO brain)?", HARNESSES, "cursor");
+  const modules: ModuleName[] = ["knowledge", "lifecycle"];
+  if (engagement !== "discovery") {
+    if (await askYesNo("Enable Data (warehouse pointers, enrich-in-place)?", true)) {
+      modules.push("data");
+    }
+  }
+
   const runner = await askChoice(
-    "Runner mode? (cloud = their BYO cloud agent driver is OK)",
-    RUNNERS,
+    "Runner",
+    [
+      { value: "local", hint: "agents run on an operator machine" },
+      { value: "cloud", hint: "their own cloud agent driver (BYO)" },
+    ] as const,
     "local",
   );
+  const detected = detectForgeRemote(resolve(target));
+  if (detected?.forge && detected.forge !== "unknown") {
+    console.log(out.dim(`  Detected origin → ${detected.forge}:${detected.owner}/${detected.name}`));
+  }
   const forge = await askChoice(
-    "Forge preference? (prototype implements github only)",
-    FORGES,
-    "github",
+    "Forge",
+    [
+      { value: "github", hint: "gh CLI or GITHUB_TOKEN" },
+      { value: "gitlab", hint: "glab CLI or GITLAB_TOKEN" },
+      { value: "bitbucket", hint: "BITBUCKET_TOKEN / app password" },
+    ] as const,
+    detected && isForgeName(detected.forge) ? detected.forge : "github",
   );
-  const model = await askText("Model hint for harness (empty = default)", "");
-  const modules = (await askMulti(
-    "Modules to enable now?",
-    KNOWN_MODULES,
-    DEFAULT_MODULES,
-  )) as ModuleName[];
-  const setup = await askYesNo(`Run hts setup ${harness} after init?`, true);
+  const { linearFields, linearLocal } = modules.includes("lifecycle")
+    ? await askLinear(resolve(target))
+    : { linearFields: {}, linearLocal: {} };
+  const { kb, notionToken } = modules.includes("knowledge") ? await askKb(resolve(target)) : { kb: null, notionToken: "" };
+  const harnesses = await askMulti<HarnessName>(
+    "Install pointers for which editors? (skip if none)",
+    [
+      { value: "cursor", hint: "AGENTS.md + Cursor rules" },
+      { value: "claude", hint: "CLAUDE.md" },
+      { value: "codex", hint: "AGENTS.md" },
+      { value: "t3", hint: "same files as Cursor" },
+    ],
+    [],
+    { min: 0 },
+  );
+  const setup = harnesses.length > 0;
+  const runDiscover = true;
 
   return {
     target,
-    preference: { ownership, harness, runner, forge, model },
+    engagement,
+    preference: { ownership: "client", harnesses, runner, forge, model: "" },
     modules,
     setup,
+    runDiscover,
+    linearFields,
+    linearLocal,
+    kb,
+    notionToken,
   };
 }
 
-function collectHeadless(flags: GlobalFlags): InitProfile {
-  if (flags.profile) {
-    const profile = loadProfileFile(flags.profile);
-    // Profile with no modules key → scaffold only; explicit list enables
-    return profile;
+async function askKb(root: string): Promise<{ kb: KbConfig; notionToken: string }> {
+  console.log(out.dim("  Knowledge lives in knowledge/. Existing product docs are linked, not copied."));
+  const kb = loadKb(root) ?? defaultKb(root);
+  const detected = [...new Set([...kb.existing.repo, ...detectRepoSources(root)])];
+  if (detected.length) {
+    kb.existing.repo = await askMulti("Existing docs to link from knowledge/", detected, detected);
   }
+  kb.existing.other = await askText("Other Existing docs (Confluence URL, optional)", kb.existing.other);
+  return { kb, notionToken: "" };
+}
+
+async function askLinear(
+  root: string,
+): Promise<{ linearFields: Record<string, string>; linearLocal: Record<string, string> }> {
+  console.log(out.dim("  Lifecycle = beads (agents) + Linear (humans)."));
+  console.log(out.dim("  No Linear account? https://linear.app/signup"));
+  console.log(out.dim("  Then: Settings → API → personal key. Create a team if you have none."));
+  const existing = loadLinearFields(root);
+  const linearFields: Record<string, string> = {};
+  for (const f of LINEAR_FIELDS) linearFields[f.key] = await askText(f.label, existing[f.key] ?? "");
+  const linearLocal: Record<string, string> = {};
+  if (await askYesNo(`Save your ${LINEAR_TOKEN.label} now? (gitignored .beads/config.local.yaml)`, true)) {
+    linearLocal[LINEAR_TOKEN.key] = await askSecret(LINEAR_TOKEN.label);
+  }
+  return { linearFields, linearLocal };
+}
+
+const MODULE_HINTS: Record<ModuleName, string> = {
+  knowledge: "knowledge/ slivers; links to Existing docs",
+  data: "their warehouse; enrich-in-place",
+  lifecycle: "beads + Linear — tickets, PRs, CI loop",
+  kb: "legacy name for knowledge",
+  docs: "legacy name for knowledge",
+  notion: "legacy name for knowledge",
+  sdlc: "legacy name for lifecycle",
+  beads: "legacy name for lifecycle",
+  linear: "legacy name for lifecycle",
+  agents: "not a layer — use hts setup",
+  build: "not a layer",
+  app: "not a layer",
+};
+
+function collectHeadless(flags: GlobalFlags): InitProfile {
+  if (flags.profile) return loadProfileFile(flags.profile);
   return {
     target: flags.cwd,
     preference: {
-      ownership: ownershipFromEnv() ?? "harris-product",
-      harness: "cursor",
+      ownership: "client",
+      harnesses: ["cursor"],
       runner: "local",
       forge: "github",
       model: "",
     },
-    modules: [], // scaffold only unless interactive or profile lists modules
+    modules: [],
     setup: false,
+    runDiscover: false,
   };
 }
 
@@ -101,7 +179,7 @@ export async function cmdInit(flags: GlobalFlags, _args: string[]): Promise<Comm
     const existingPref = loadPreference(flags.cwd);
     if (existingPref) {
       const rerun = await askYesNo(
-        `Found existing .hts/config.yaml (${existingPref.ownership}/${existingPref.harness}). Re-run questionnaire?`,
+        `Found existing .hts/config.yaml (${existingPref.ownership} · ${existingPref.harnesses.join(", ")}). Re-run questionnaire?`,
         false,
       );
       plan = rerun
@@ -111,6 +189,7 @@ export async function cmdInit(flags: GlobalFlags, _args: string[]): Promise<Comm
             preference: existingPref,
             modules: [],
             setup: false,
+            runDiscover: false,
           };
     } else {
       plan = await collectInteractive(flags);
@@ -120,7 +199,6 @@ export async function cmdInit(flags: GlobalFlags, _args: string[]): Promise<Comm
   }
 
   const targetRoot = resolve(plan.target || flags.cwd);
-  // Prefer working in the chosen target even if -C differed
   const effectiveFlags: GlobalFlags = { ...flags, cwd: targetRoot };
 
   const { root, created } = ensureGitRepo(targetRoot);
@@ -134,10 +212,16 @@ export async function cmdInit(flags: GlobalFlags, _args: string[]): Promise<Comm
   const preference = defaultPreference({
     ...loadPreference(root),
     ...plan.preference,
+    ownership: "client",
   });
-  const forcePref = interactive || Boolean(flags.profile) || Boolean(ownershipFromEnv());
+  const forcePref = interactive || Boolean(flags.profile);
   const tenant = ensureTenantScaffold(root, preference, { forcePreference: forcePref });
   createdFiles.push(...tenant.created);
+
+  const remote = detectForgeRemote(root);
+  if (remote && remote.forge !== "unknown") {
+    createdFiles.push(saveForgeRemote(root, remote));
+  }
 
   const gitignore = join(root, ".gitignore");
   const ignoreSnippet = gitignoreSecretsSnippet();
@@ -177,72 +261,104 @@ export async function cmdInit(flags: GlobalFlags, _args: string[]): Promise<Comm
     if (writeFileIfAbsent(dest, master) === "created") createdFiles.push(dest);
   }
 
-  // Persist a reusable profile for next headless run
+  const warnings: string[] = [];
+  plan.modules = normalizeModules(plan.modules);
+  if (plan.modules.includes("lifecycle") && plan.linearFields && Object.values(plan.linearFields).some(Boolean)) {
+    createdFiles.push(saveLinearFields(root, plan.linearFields));
+  }
+  if (plan.modules.includes("knowledge") && plan.kb) {
+    createdFiles.push(saveKb(root, plan.kb));
+  }
+
   const profileOut = join(root, ".hts", "profile.yaml");
-  if (writeFileIfAbsent(
+  const mods = plan.modules;
+  writeText(
     profileOut,
     [
       `# Generated by hts init — safe to commit if it has no secrets`,
       `target: ${JSON.stringify(root)}`,
+      plan.engagement ? `engagement: ${plan.engagement}` : null,
       `ownership: ${tenant.preference.ownership}`,
-      `harness: ${tenant.preference.harness}`,
+      `harnesses: [${tenant.preference.harnesses.join(", ")}]`,
       `runner: ${tenant.preference.runner}`,
       `model: ${JSON.stringify(tenant.preference.model)}`,
       `forge: ${tenant.preference.forge}`,
       `setup: ${plan.setup ? "true" : "false"}`,
+      `discover: ${plan.runDiscover ? "true" : "false"}`,
       `modules:`,
-      ...(plan.modules.length ? plan.modules : DEFAULT_MODULES).map((m) => `  - ${m}`),
+      ...(mods.length ? mods : []).map((m) => `  - ${m}`),
       "",
-    ].join("\n"),
-  ) === "created") {
-    createdFiles.push(profileOut);
-  }
+    ]
+      .filter((x) => x !== null)
+      .join("\n"),
+  );
+  createdFiles.push(profileOut);
 
   const followUps: string[] = [];
   if (plan.modules.length) {
     const enableResult = await cmdEnable(effectiveFlags, plan.modules);
     followUps.push(enableResult.message);
-    if (enableResult.data && typeof enableResult.data === "object") {
-      createdFiles.push(`enable: ${plan.modules.join(",")}`);
-    }
+    warnings.push(...(enableResult.warnings ?? []));
+    createdFiles.push(`enable: ${plan.modules.join(",")}`);
+  }
+
+  if (plan.modules.includes("knowledge") && plan.notionToken) {
+    saveSecretEnv(root, "NOTION_API_KEY", plan.notionToken);
+  }
+  if (plan.modules.includes("lifecycle") && plan.linearLocal && Object.values(plan.linearLocal).some(Boolean)) {
+    saveBeadsLocal(root, plan.linearLocal);
+    followUps.push(`${out.green("✓")} Saved ${LINEAR_TOKEN.label} to .beads/config.local.yaml ${out.dim("(gitignored)")}`);
   }
 
   if (plan.setup) {
-    const setupResult = await cmdSetup(effectiveFlags, [tenant.preference.harness]);
+    const setupResult = await cmdSetup(effectiveFlags, tenant.preference.harnesses);
     followUps.push(setupResult.message);
+  }
+
+  if (plan.runDiscover) {
+    const discoverResult = await cmdDiscover(effectiveFlags, []);
+    followUps.push(discoverResult.message.split("\n")[0] || "discover scaffolded");
   }
 
   const hadManifest = Boolean(existing);
   const lines = [
     hadManifest
-      ? `HT Stack ready in ${root} (${MANIFEST_NAME} present).`
-      : `Initialized HT Stack in ${root}${created ? " (git init)" : ""}.`,
-    `ownership=${tenant.preference.ownership} harness=${tenant.preference.harness} runner=${tenant.preference.runner}`,
+      ? `${out.green("✓")} HT Stack ready in ${out.bold(root)} ${out.dim(`(${MANIFEST_NAME} present)`)}`
+      : `${out.green("✓")} Initialized HT Stack in ${out.bold(root)}${created ? out.dim(" (git init)") : ""}`,
+    plan.engagement ? `engagement=${plan.engagement}` : null,
+    `ownership=${tenant.preference.ownership} harnesses=${tenant.preference.harnesses.join(",")} runner=${tenant.preference.runner}`,
+    "Client owns data; enrichment/apps are added in their environment.",
     ...followUps,
     "",
-    "Secrets checklist (values never committed):",
-    "  - Linear/bd → .beads/config.local.yaml",
-    "  - Notion/hts → .hts/secrets.env (see secrets.env.example) or cloud env",
+    out.bold("Secrets checklist") + out.dim(" (values never committed):"),
+    "  - Linear API key → .beads/config.local.yaml",
+    "  - Data (Snowflake/Postgres/…) → .hts/secrets.env (client warehouse)",
+    "  - Linear: https://linear.app/signup → API key → .beads/config.local.yaml",
   ];
 
   return {
     ok: true,
     command: "init",
-    message: lines.filter(Boolean).join("\n"),
+    message: lines.filter((l) => l !== null).join("\n"),
+    warnings,
     data: {
       root,
       gitCreated: created,
       manifestCreated: !hadManifest,
       createdFiles,
       preference: tenant.preference,
+      engagement: plan.engagement ?? null,
       modules: plan.modules,
       setup: plan.setup,
+      runDiscover: Boolean(plan.runDiscover),
       interactive,
       headless: flags.headless,
       profile: flags.profile ?? null,
     },
     next: [
-      "Add secrets where they belong (see checklist above)",
+      ...(plan.modules.includes("lifecycle") ? ["hts sync --dry-run"] : []),
+      "Fill .hts/data.yaml if data module enabled (client pointers)",
+      "Add secrets where they belong (see checklist)",
       "hts doctor",
       "hts prime",
     ],

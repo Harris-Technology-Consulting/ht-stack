@@ -1,9 +1,9 @@
 # HT Stack tenant preference (not secrets)
 # Opinionated layout/prompts live elsewhere; do not put API keys here.
 version: 1
-ownership: harris-product  # factory | harris-product | client
-harness: cursor  # cursor | claude | codex | t3
+ownership: client
+harnesses: [cursor]  # any of: cursor, claude, codex, t3
 runner: local  # local | cloud (BYO cloud driver OK)
-model: ""  # empty = harness default
-forge: github  # github implemented; others preference-only for now
-forgeNote: "Prototype implements GitHub only; gitlab/bitbucket are reserved preference values."
+model: ""  # harness-owned; hts does not set a model
+forge: github  # github | gitlab | bitbucket (auto-detected from origin when possible)
+forgeNote: "github | gitlab | bitbucket — detect from git origin; auth via gh/glab/tokens"
