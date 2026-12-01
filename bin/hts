@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-if command -v bun >/dev/null 2>&1; then
-  exec bun "$ROOT/src/cli.ts" "$@"
+if [[ -x "$ROOT/dist/hts" ]]; then
+  exec "$ROOT/dist/hts" "$@"
 fi
-echo "hts: bun is required to run the CLI from source. Install: https://bun.sh" >&2
+if command -v go >/dev/null 2>&1; then
+  exec go run "$ROOT/cmd/hts" "$@"
+fi
+echo "hts: Go is required to run from source. Install: https://go.dev/dl/" >&2
 exit 1

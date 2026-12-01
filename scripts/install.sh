@@ -66,9 +66,9 @@ for a in r.get('assets', []):
 }
 
 install_from_source() {
-  echo "hts install: no release asset found — installing from source via bun"
-  if ! command -v bun >/dev/null 2>&1; then
-    echo "hts install: bun is required for source install (https://bun.sh)" >&2
+  echo "hts install: no release asset found — building from source with Go"
+  if ! command -v go >/dev/null 2>&1; then
+    echo "hts install: go is required for source install (https://go.dev/dl/)" >&2
     exit 1
   fi
   if ! command -v git >/dev/null 2>&1; then
@@ -89,13 +89,8 @@ install_from_source() {
 
 
   mkdir -p "$INSTALL_DIR"
-  cat > "$INSTALL_DIR/hts" <<EOF
-#!/usr/bin/env bash
-set -euo pipefail
-exec bun "$persist/src/cli.ts" "\$@"
-EOF
-  chmod +x "$INSTALL_DIR/hts"
-  echo "hts install: installed source wrapper to $INSTALL_DIR/hts"
+  (cd "$persist" && CGO_ENABLED=0 go build -ldflags="-s -w" -o "$INSTALL_DIR/hts" ./cmd/hts)
+  echo "hts install: installed binary to $INSTALL_DIR/hts"
   echo "hts install: ensure $INSTALL_DIR is on PATH"
   "$INSTALL_DIR/hts" version || true
 }

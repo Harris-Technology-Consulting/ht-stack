@@ -18,7 +18,7 @@ hts prime
 
 ```bash
 hts init
-hts enable beads linear agents docs
+hts enable knowledge data lifecycle
 hts setup cursor   # or claude | codex | t3
 hts discover       # if needs are unclear
 ```
@@ -28,4 +28,4 @@ hts discover       # if needs are unclear
 - Secrets stay out of git (`.beads/config.local.yaml`, host secret stores).
 - Do not vendor the `ht-stack` factory into client apps — only `hts.stack.yaml` + harness files.
 - Use `--json` / `--headless` for agents and CI.
-- `bd` remains the issue tracker when the beads module is enabled.
+- With `lifecycle` enabled, `bd` is the agent issue tracker and syncs with Linear (`hts sync`).
