@@ -25,7 +25,7 @@ Whatever documentation already lives in the product repo or wiki. Untouched by H
 _Avoid_: knowledge, source of truth (when you mean both)
 
 **Data**:
-The tenant’s warehouse and an enrich-in-place schema in that same account.
+The tenant’s warehouse. `hts discover` scans INFORMATION_SCHEMA and writes a generated Knowledge sliver (`knowledge/warehouse.md`) — schema only, no rows. An enrich-in-place schema (`HT_ENRICHED`) is reserved in that same account.
 _Avoid_: lake, analytics platform
 
 **Lifecycle**:

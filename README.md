@@ -8,7 +8,7 @@ CLI and factory for spinning up AI-process tooling on a target repo.
 
 - Repo: [`Harris-Technology-Consulting/ht-stack`](https://github.com/Harris-Technology-Consulting/ht-stack)
 - CLI: `init`, `enable`, `discover`, `doctor`, `prime`, `setup`, `sync`
-- Install script prefers a Release binary; otherwise clones this repo and wraps with bun
+- Install script prefers a Release binary; otherwise clones this repo and builds with Go
 - Agent prompts live in `prompts/`
 
 ## Install
@@ -27,8 +27,8 @@ cd /path/to/your-app && hts init
 **Dev (this checkout):**
 
 ```bash
-bun install
-bun run link:local   # ~/.local/bin/hts → this tree
+go test ./...
+./scripts/link-local.sh   # ~/.local/bin/hts built from this tree
 hts version
 ```
 
@@ -62,7 +62,7 @@ Flags: `--headless`, `-f profile.yaml`, `--json`.
 | Module | Brand | Notes |
 | --- | --- | --- |
 | `knowledge` | Knowledge | `knowledge/` slivers; links to Existing docs |
-| `data` | Data | Tenant warehouse pointers; enrich-in-place (`HT_ENRICHED`) |
+| `data` | Data | Tenant warehouse pointers; `hts discover` writes `knowledge/warehouse.md` from INFORMATION_SCHEMA |
 | `lifecycle` | Lifecycle | beads (agents) + Linear (humans): tickets, PRs, CI loop |
 
 Footprint stays small (`hts.stack.yaml` + harness files). Do not vendor this factory into apps.

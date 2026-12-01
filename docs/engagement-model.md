@@ -35,13 +35,15 @@ They create forge/DB accounts; HT Stack scaffolds Knowledge + Lifecycle (+ Data 
 Default modules: `lifecycle`, `knowledge`, `data`.
 Default ownership: `client`.
 
-## Data module (enrich-in-place)
+## Data module
 
-Config: `.hts/data.yaml` (engine, account/host pointers, enrich schema name).
-Secrets: `.hts/secrets.env` — never git.
+Config: `.hts/data.yaml` (engine, account/host/database, source + enrich schema names).
+Secrets: `.hts/secrets.env` — never git. DuckDB needs no secrets.
 
 - **Raw / source** stay tenant-controlled.
-- **Enrichment** lands in a dedicated schema (default `HT_ENRICHED`) in **their** account.
+- **`hts discover`** scans `INFORMATION_SCHEMA` and writes `knowledge/warehouse.md` (schema only, no rows). Re-runnable.
+- **Enrichment** may land in a dedicated schema (default `HT_ENRICHED`) in **their** account. Scan covers it when it exists.
+- Local stand-in: `engine: duckdb` plus `warehouse/seed.sql`.
 
 ## Anti-patterns
 

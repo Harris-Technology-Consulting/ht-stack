@@ -7,21 +7,22 @@ cd "$ROOT"
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
 ARCH="$(uname -m)"
 case "$ARCH" in
-  x86_64|amd64) ARCH="x64" ;;
-  arm64|aarch64) ARCH="arm64" ;;
+  x86_64|amd64) GOARCH="amd64"; ARCH="x64" ;;
+  arm64|aarch64) GOARCH="arm64"; ARCH="arm64" ;;
+  *) echo "unsupported arch: $ARCH" >&2; exit 1 ;;
 esac
 
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
 NAME="hts-${OS}-${ARCH}"
 mkdir -p "$OUT_DIR"
 
-if ! command -v bun >/dev/null 2>&1; then
-  echo "bun is required" >&2
+if ! command -v go >/dev/null 2>&1; then
+  echo "go is required" >&2
   exit 1
 fi
 
 echo "building $NAME …"
-bun build --compile --outfile="$OUT_DIR/$NAME" ./src/cli.ts
+CGO_ENABLED=0 GOOS="$OS" GOARCH="$GOARCH" go build -ldflags="-s -w" -o "$OUT_DIR/$NAME" ./cmd/hts
 chmod +x "$OUT_DIR/$NAME"
 "$OUT_DIR/$NAME" version
 echo "asset: $OUT_DIR/$NAME"

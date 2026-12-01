@@ -10,6 +10,7 @@
 # HT Stack CLI
 node_modules/
 dist/
+/hts
 .hts/secrets.env
 .hts/discovery/intake.md
 
