@@ -64,7 +64,7 @@ Optional as a whole, not piecemeal: if a repo takes it, it gets **beads + Linear
 
 `hts enable lifecycle` runs `bd init` (non-interactive, idempotent), installs bd agent guidance for the chosen harnesses, and pushes `.hts/lifecycle.yaml` plus state-mapping defaults into bd’s config. `bd init` commits on its own; hts undoes that commit so the files stay **staged** for the operator — hts never commits to a client repo.
 
-`hts sync [--pull | --push] [--dry-run]` runs `bd linear sync`. Older manifests that enabled `sdlc`, `beads`, or `linear` are read as `lifecycle`.
+`hts bd <args>` runs `bd` in the checkout with the same arguments. Replica sync is `hts bd sync`; Board sync is `hts bd linear sync`. Linear config is written by `hts enable lifecycle`. Older manifests that enabled `sdlc`, `beads`, or `linear` are read as `lifecycle`.
 
 ## Knowledge (`knowledge`)
 

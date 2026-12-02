@@ -12,6 +12,7 @@ type InitProfile struct {
 	Modules      []string
 	Setup        bool
 	RunDiscover  bool
+	OriginURL    string // optional git remote to set as origin during init
 	LinearFields map[string]string
 	LinearLocal  map[string]string
 	Kb           *KbConfig

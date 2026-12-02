@@ -156,3 +156,22 @@ func saveForgeRemote(root string, remote ForgeRemote) string {
 	writeText(p, serializeSections("# Detected git forge remote (no secrets). Preference forge lives in .hts/config.yaml.", sections, false))
 	return p
 }
+
+// doltRemoteURL turns a git origin into the URL form bd dolt remote expects.
+// SSH origins become git+ssh://…; HTTPS become git+https://….
+func doltRemoteURL(r ForgeRemote) string {
+	if r.Owner == "" || r.Name == "" || r.Host == "" {
+		return ""
+	}
+	path := r.Owner + "/" + r.Name + ".git"
+	u := strings.TrimSpace(r.URL)
+	if strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "git+https://") {
+		scheme := "https"
+		if strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "git+http://") {
+			scheme = "http"
+		}
+		return "git+" + scheme + "://" + r.Host + "/" + path
+	}
+	// ssh / scp-style / already git+ssh
+	return "git+ssh://git@" + r.Host + "/" + path
+}

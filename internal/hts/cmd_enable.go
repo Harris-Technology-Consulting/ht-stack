@@ -19,13 +19,13 @@ func parseModules(args []string) ([]string, error) {
 	return mods, nil
 }
 
-func enableLifecycle(root string, warnings *[]string) ([]string, error) {
+func enableLifecycle(root string, warnings *[]string, interactive bool) ([]string, error) {
 	pref := loadPreference(root)
 	harnessList := []string{"cursor"}
 	if pref != nil {
 		harnessList = pref.Harnesses
 	}
-	actions, err := initBeads(root, harnessList)
+	actions, err := initBeads(root, harnessList, interactive)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +81,7 @@ func cmdEnable(flags GlobalFlags, args []string) (Result, error) {
 	for _, mod := range modules {
 		switch mod {
 		case "lifecycle":
-			a, err := enableLifecycle(root, &warnings)
+			a, err := enableLifecycle(root, &warnings, canPrompt(flags))
 			if err != nil {
 				return Result{}, err
 			}

@@ -67,6 +67,41 @@ func toggleAll(state ListState, length int) ListState {
 	return state
 }
 
+// windowRange returns a sliding [start,end) window that keeps cursor visible.
+// If total <= capacity, returns 0,total. Capacity is clamped to at least 1 when total > 0.
+func windowRange(cursor, total, capacity int) (start, end int) {
+	if total <= 0 {
+		return 0, 0
+	}
+	if capacity < 1 {
+		capacity = 1
+	}
+	if total <= capacity {
+		return 0, total
+	}
+	start = cursor - capacity/2
+	if start < 0 {
+		start = 0
+	}
+	end = start + capacity
+	if end > total {
+		end = total
+		start = end - capacity
+		if start < 0 {
+			start = 0
+		}
+	}
+	return start, end
+}
+
+func termHeight() int {
+	_, h, err := term.GetSize(int(os.Stdout.Fd()))
+	if err != nil || h < 8 {
+		return 24
+	}
+	return h
+}
+
 func toChoices(values []Choice) []Choice {
 	out := make([]Choice, len(values))
 	copy(out, values)
@@ -177,7 +212,16 @@ func askChoice(q string, choices []Choice, defaultValue string) (string, error) 
 	v, err := interact(
 		func() []string {
 			lines := []string{question(q)}
-			for i, c := range items {
+			capacity := termHeight() - 1 - len(controlFooter()) - 2
+			if capacity < 3 {
+				capacity = 3
+			}
+			start, end := windowRange(state.Cursor, len(items), capacity)
+			if start > 0 {
+				lines = append(lines, out.Dim(fmt.Sprintf("  … %d more above", start)))
+			}
+			for i := start; i < end; i++ {
+				c := items[i]
 				mark := " "
 				label := c.Label
 				if i == state.Cursor {
@@ -189,6 +233,9 @@ func askChoice(q string, choices []Choice, defaultValue string) (string, error) 
 					line += "  " + out.Dim(c.Hint)
 				}
 				lines = append(lines, line)
+			}
+			if end < len(items) {
+				lines = append(lines, out.Dim(fmt.Sprintf("  … %d more below", len(items)-end)))
 			}
 			return lines
 		},
@@ -233,7 +280,16 @@ func askMulti(q string, choices []Choice, defaults []string, min int) ([]string,
 	v, err := interact(
 		func() []string {
 			lines := []string{question(q)}
-			for i, c := range items {
+			capacity := termHeight() - 1 - len(controlFooter()) - 2
+			if capacity < 3 {
+				capacity = 3
+			}
+			start, end := windowRange(state.Cursor, len(items), capacity)
+			if start > 0 {
+				lines = append(lines, out.Dim(fmt.Sprintf("  … %d more above", start)))
+			}
+			for i := start; i < end; i++ {
+				c := items[i]
 				box := "[ ]"
 				if state.Selected[i] {
 					box = out.Green("[x]")
@@ -249,6 +305,9 @@ func askMulti(q string, choices []Choice, defaults []string, min int) ([]string,
 					line += "  " + out.Dim(c.Hint)
 				}
 				lines = append(lines, line)
+			}
+			if end < len(items) {
+				lines = append(lines, out.Dim(fmt.Sprintf("  … %d more below", len(items)-end)))
 			}
 			if state.Error != "" {
 				lines = append(lines, "  "+out.Yellow(state.Error))

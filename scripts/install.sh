@@ -19,6 +19,30 @@ tmpdir="$(mktemp -d)"
 cleanup() { rm -rf "$tmpdir"; }
 trap cleanup EXIT
 
+
+sign_macos() {
+  local bin="$1"
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    xattr -d com.apple.quarantine "$bin" 2>/dev/null || true
+    if command -v codesign >/dev/null 2>&1; then
+      codesign --force -s - "$bin" >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
+install_binary() {
+  local src="$1"
+  mkdir -p "$INSTALL_DIR"
+  # Never overwrite an existing Mach-O in place — macOS kills it (Code Signature Invalid).
+  local tmp="$INSTALL_DIR/.hts.new.$$"
+  rm -f "$INSTALL_DIR/hts"
+  cp "$src" "$tmp"
+  chmod +x "$tmp"
+  sign_macos "$tmp"
+  mv -f "$tmp" "$INSTALL_DIR/hts"
+}
+
+
 token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
 if [[ -z "$token" ]] && command -v gh >/dev/null 2>&1; then
   token="$(gh auth token 2>/dev/null || true)"
@@ -88,17 +112,15 @@ install_from_source() {
   git clone --depth 1 --branch "$branch" "$clone_url" "$persist"
 
 
-  mkdir -p "$INSTALL_DIR"
-  (cd "$persist" && CGO_ENABLED=0 go build -ldflags="-s -w" -o "$INSTALL_DIR/hts" ./cmd/hts)
+  (cd "$persist" && CGO_ENABLED=0 go build -ldflags="-s -w" -o "$tmpdir/hts-built" ./cmd/hts)
+  install_binary "$tmpdir/hts-built"
   echo "hts install: installed binary to $INSTALL_DIR/hts"
   echo "hts install: ensure $INSTALL_DIR is on PATH"
   "$INSTALL_DIR/hts" version || true
 }
 
-mkdir -p "$INSTALL_DIR"
 if download_release; then
-  chmod +x "$tmpdir/$asset"
-  mv "$tmpdir/$asset" "$INSTALL_DIR/hts"
+  install_binary "$tmpdir/$asset"
   echo "hts install: installed binary to $INSTALL_DIR/hts"
   "$INSTALL_DIR/hts" version || true
 else

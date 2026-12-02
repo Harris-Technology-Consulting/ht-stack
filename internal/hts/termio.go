@@ -31,6 +31,14 @@ func (s *screen) width() int {
 	return w
 }
 
+func (s *screen) height() int {
+	_, h, err := term.GetSize(int(s.out.Fd()))
+	if err != nil || h < 8 {
+		return 24
+	}
+	return h
+}
+
 func (s *screen) enter() error {
 	st, err := term.MakeRaw(int(s.in.Fd()))
 	if err != nil {
@@ -64,9 +72,13 @@ func (s *screen) clear() {
 func (s *screen) draw(lines []string) {
 	s.clear()
 	w := s.width()
+	h := s.height()
 	var fitted []string
 	for _, line := range lines {
 		fitted = append(fitted, clip(line, w))
+	}
+	if len(fitted) > h {
+		fitted = fitted[:h]
 	}
 	for i, line := range fitted {
 		fmt.Fprint(s.out, line)

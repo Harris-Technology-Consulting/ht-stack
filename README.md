@@ -13,16 +13,29 @@ CLI and factory for spinning up AI-process tooling on a target repo.
 
 ## Install
 
+### curl (binary from GitHub Releases)
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Harris-Technology-Consulting/ht-stack/master/scripts/install.sh | bash
 ```
 
-Put `~/.local/bin` on your `PATH`, then:
+Put `~/.local/bin` on your `PATH`, then `hts version`.
+
+### npm (GitHub Packages)
+
+Scope `@harris-technology-consulting` publishes to GitHub Packages (not npmjs.org).
 
 ```bash
+# once per machine / CI
+echo '@harris-technology-consulting:registry=https://npm.pkg.github.com' >> ~/.npmrc
+# token needs read:packages (and repo if the package is private)
+echo '//npm.pkg.github.com/:_authToken=YOUR_GH_TOKEN' >> ~/.npmrc
+
+npm install -g @harris-technology-consulting/ht-stack
 hts version
-cd /path/to/your-app && hts init
 ```
+
+Publish maintainers: build `dist/hts-*`, then `NODE_AUTH_TOKEN=… npm run publish:npm` (`write:packages`).
 
 **Dev (this checkout):**
 
@@ -53,7 +66,8 @@ Engagement shapes: `existing` | `discovery` | `greenfield`. Run in a local folde
 | `hts doctor` | Healthcheck |
 | `hts prime` | Print factory context for agents |
 | `hts setup` | Install agent skill/hooks for one or more harnesses |
-| `hts sync` | Sync beads ↔ Linear (`--pull` / `--push` / `--dry-run`) |
+| `hts bd <args>` | Run beads in this checkout with the same arguments. Refuses backlog transfers while halted or before init. Board sync is `hts bd linear sync` |
+| `hts halt` | Show a halted checkout; `hts halt clear` once a human has settled it |
 
 Flags: `--headless`, `-f profile.yaml`, `--json`.
 

@@ -24,5 +24,8 @@ fi
 echo "building $NAME …"
 CGO_ENABLED=0 GOOS="$OS" GOARCH="$GOARCH" go build -ldflags="-s -w" -o "$OUT_DIR/$NAME" ./cmd/hts
 chmod +x "$OUT_DIR/$NAME"
+if [[ "$OS" == "darwin" ]] && command -v codesign >/dev/null 2>&1; then
+  codesign --force -s - "$OUT_DIR/$NAME" >/dev/null 2>&1 || true
+fi
 "$OUT_DIR/$NAME" version
 echo "asset: $OUT_DIR/$NAME"

@@ -8,17 +8,8 @@ import (
 )
 
 func printWelcome() {
-	banner := []string{
-		`  _   _ _____   ____  _____   _    ____ _  __`,
-		` | | | |_   _| / ___||_   _| / \  / ___| |/ /`,
-		` | |_| | | |   \___ \  | |  / _ \| |   | ' / `,
-		` |  _  | | |    ___) | | | / ___ \ |___| . \ `,
-		` |_| |_| |_|   |____/  |_|/_/   \_\____|_|\_\`,
-	}
 	fmt.Println()
-	for _, line := range banner {
-		fmt.Println(out.Cyan(line))
-	}
+	fmt.Print(renderBanner())
 	fmt.Println()
 	fmt.Println(out.Bold("Welcome to HT Stack!"))
 	fmt.Println("Let's get you set up by answering a few simple questions.")
@@ -28,10 +19,8 @@ func printWelcome() {
 func collectInteractive(flags GlobalFlags) (InitProfile, error) {
 	printWelcome()
 
-	target, err := askText("Where does your main repository live?", flags.Cwd)
-	if err != nil {
-		return InitProfile{}, err
-	}
+	target := flags.Cwd
+	fmt.Println(out.Dim("Working in " + absPath(target)))
 	engagement, err := askChoice("What best describes your project?", []Choice{
 		{Value: "existing", Label: "Established project with existing processes and data"},
 		{Value: "discovery", Label: "Early project with some processes in place"},
@@ -53,7 +42,7 @@ func collectInteractive(flags GlobalFlags) (InitProfile, error) {
 	runner, err := askChoice("Where do agents run?", []Choice{
 		{Value: "local", Hint: "on this machine"},
 		{Value: "cloud", Hint: "your cloud agent driver"},
-	}, "local")
+	}, "cloud")
 	if err != nil {
 		return InitProfile{}, err
 	}
@@ -70,6 +59,11 @@ func collectInteractive(flags GlobalFlags) (InitProfile, error) {
 		{Value: "gitlab", Hint: "glab CLI or GITLAB_TOKEN"},
 		{Value: "bitbucket", Hint: "BITBUCKET_TOKEN / app password"},
 	}, defForge)
+	if err != nil {
+		return InitProfile{}, err
+	}
+
+	originURL, err := askOriginConnect(absPath(target), forge)
 	if err != nil {
 		return InitProfile{}, err
 	}
@@ -104,7 +98,7 @@ func collectInteractive(flags GlobalFlags) (InitProfile, error) {
 		Target: target, Engagement: engagement,
 		Preference: TenantPreference{Ownership: "client", Harnesses: harnessList, Runner: runner, Forge: forge, Model: ""},
 		Modules:    modules, Setup: len(harnessList) > 0, RunDiscover: true,
-		LinearFields: linearFields, LinearLocal: linearLocal, Kb: kb,
+		OriginURL: originURL, LinearFields: linearFields, LinearLocal: linearLocal, Kb: kb,
 	}, nil
 }
 
@@ -144,28 +138,100 @@ func askKb(root string) (*KbConfig, error) {
 func askLinear(root string) (fields, local map[string]string, err error) {
 	fmt.Println(out.Dim("  Lifecycle is beads for agents, Linear for you."))
 	fmt.Println(out.Dim("  No Linear account? https://linear.app/signup"))
-	fmt.Println(out.Dim("  Then Settings → API → personal key. Create a team if you don't have one."))
+	fmt.Println(out.Dim("  API keys: Settings → Account → Security & access → Personal API keys"))
+
 	existing := loadLinearFields(root)
 	fields = map[string]string{}
-	for _, f := range linearFields {
-		def := existing[f.Key]
-		v, e := askText(f.Label, def)
-		if e != nil {
-			return nil, nil, e
-		}
-		fields[f.Key] = v
-	}
 	local = map[string]string{}
-	ok, e := askYesNo("Save your "+linearToken.Label+" now? (gitignored .beads/config.local.yaml)", true)
-	if e != nil {
-		return nil, nil, e
+
+	method, err := askChoice("How do you want to connect Linear?", []Choice{
+		{Value: "api_key", Label: "API key", Hint: "recommended — we'll list your teams"},
+		{Value: "team_id", Label: "Team ID", Hint: "paste a UUID if you already have one"},
+		{Value: "skip", Label: "Skip for now", Hint: "you can finish this later"},
+	}, "api_key")
+	if err != nil {
+		return nil, nil, err
 	}
-	if ok {
-		sec, e := askSecret(linearToken.Label)
+	if method == "skip" {
+		return fields, local, nil
+	}
+
+	if method == "api_key" {
+		var key string
+		for {
+			key, err = askSecret("Linear API key")
+			if err != nil {
+				return nil, nil, err
+			}
+			if strings.TrimSpace(key) != "" {
+				break
+			}
+			fmt.Println(out.Yellow("  API key required for this option (or go back and pick Skip / Team ID)."))
+		}
+		fmt.Println(out.Dim("  Fetching teams from Linear…"))
+		teams, e := fetchLinearTeams(key)
+		if e != nil {
+			fmt.Println(out.Yellow("  " + e.Error()))
+			if he, ok := e.(*HtsError); ok && he.Hint != "" {
+				fmt.Println(out.Dim("  → " + he.Hint))
+			}
+			fallback, e2 := askYesNo("Paste a team ID instead?", true)
+			if e2 != nil {
+				return nil, nil, e2
+			}
+			if !fallback {
+				return nil, nil, e
+			}
+			method = "team_id"
+			local[linearToken.Key] = key
+		} else {
+			choices := make([]Choice, len(teams))
+			def := existing["team_id"]
+			for i, t := range teams {
+				choices[i] = Choice{Value: t.ID, Label: t.Name, Hint: t.ID}
+				if def == "" && i == 0 {
+					def = t.ID
+				}
+			}
+			picked, e2 := askChoice("Which Linear team?", choices, def)
+			if e2 != nil {
+				return nil, nil, e2
+			}
+			fields["team_id"] = picked
+			local[linearToken.Key] = key
+		}
+	}
+
+	if method == "team_id" {
+		def := existing["team_id"]
+		v, e := askText("Linear team ID (UUID)", def)
 		if e != nil {
 			return nil, nil, e
 		}
-		local[linearToken.Key] = sec
+		fields["team_id"] = strings.TrimSpace(v)
+		if local[linearToken.Key] == "" {
+			ok, e := askYesNo("Also save a Linear API key? (needed for sync; gitignored)", true)
+			if e != nil {
+				return nil, nil, e
+			}
+			if ok {
+				sec, e := askSecret("Linear API key")
+				if e != nil {
+					return nil, nil, e
+				}
+				if strings.TrimSpace(sec) != "" {
+					local[linearToken.Key] = sec
+				}
+			}
+		}
+	}
+
+	if fields["team_id"] != "" {
+		proj, e := askText("Linear project ID (optional)", existing["project_id"])
+		if e != nil {
+			return nil, nil, e
+		}
+		fields["project_id"] = strings.TrimSpace(proj)
 	}
 	return fields, local, nil
 }
@@ -223,6 +289,12 @@ func cmdInit(flags GlobalFlags) (Result, error) {
 	root, created, err := ensureGitRepo(targetRoot)
 	if err != nil {
 		return Result{}, err
+	}
+	if plan.OriginURL != "" {
+		if e := setGitOrigin(root, plan.OriginURL); e != nil {
+			return Result{}, e
+		}
+		fmt.Println(out.Green("✓") + " git remote origin → " + plan.OriginURL)
 	}
 	existing := loadManifest(root)
 	var createdFiles []string
@@ -393,7 +465,7 @@ func cmdInit(flags GlobalFlags) (Result, error) {
 
 	next := []string{}
 	if contains(plan.Modules, "lifecycle") {
-		next = append(next, "hts sync --dry-run")
+		next = append(next, "hts bd linear sync --dry-run")
 	}
 	next = append(next, "Fill .hts/data.yaml if Data is enabled", "Add secrets (see checklist)", "hts doctor", "hts prime")
 

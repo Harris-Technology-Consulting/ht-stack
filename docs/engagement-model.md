@@ -45,6 +45,18 @@ Secrets: `.hts/secrets.env` — never git. DuckDB needs no secrets.
 - **Enrichment** may land in a dedicated schema (default `HT_ENRICHED`) in **their** account. Scan covers it when it exists.
 - Local stand-in: `engine: duckdb` plus `warehouse/seed.sql`.
 
+## Lifecycle sync (GitHub)
+
+When `lifecycle` is enabled and `origin` points at GitHub, `hts` wires a Dolt remote from that origin (`git+ssh://…` or `git+https://…`). Cloud agents share the issue graph via:
+
+```bash
+bd dolt push    # first machine / after local work
+bd bootstrap    # fresh clone / cloud sandbox
+bd dolt pull && bd dolt push
+```
+
+Data lives under `refs/dolt/data` on the same GitHub repo — not in normal source branches.
+
 ## Anti-patterns
 
 - Copying tenant lakes into an HT Stack–owned warehouse

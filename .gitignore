@@ -9,6 +9,7 @@
 
 # HT Stack CLI
 node_modules/
+.beads/hts-replica/
 dist/
 /hts
 .hts/secrets.env
@@ -20,4 +21,8 @@ dist/
 # OS / editor
 .DS_Store
 *.swp
+
+# npm publish staging (binaries stay in dist/ / Releases)
+npm/platforms/
+npm/vendor/
 

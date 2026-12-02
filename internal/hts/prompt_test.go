@@ -72,3 +72,50 @@ func TestParseSections(t *testing.T) {
 		t.Fatal("expected not understood")
 	}
 }
+
+func TestWindowRange(t *testing.T) {
+	// fits all
+	start, end := windowRange(0, 5, 10)
+	if start != 0 || end != 5 {
+		t.Fatalf("fits all: got %d,%d", start, end)
+	}
+	// capacity >= total
+	start, end = windowRange(2, 4, 4)
+	if start != 0 || end != 4 {
+		t.Fatalf("capacity>=total: got %d,%d", start, end)
+	}
+	// empty total
+	start, end = windowRange(0, 0, 5)
+	if start != 0 || end != 0 {
+		t.Fatalf("empty: got %d,%d", start, end)
+	}
+	// scrolls mid — cursor kept visible, roughly centered
+	start, end = windowRange(10, 40, 8)
+	if end-start != 8 {
+		t.Fatalf("mid window size: got %d,%d", start, end)
+	}
+	if !(start <= 10 && 10 < end) {
+		t.Fatalf("mid cursor not visible: %d in [%d,%d)", 10, start, end)
+	}
+	// clamps at start
+	start, end = windowRange(0, 40, 8)
+	if start != 0 || end != 8 {
+		t.Fatalf("clamp start: got %d,%d", start, end)
+	}
+	if !(start <= 0 && 0 < end) {
+		t.Fatalf("start cursor not visible")
+	}
+	// clamps at end
+	start, end = windowRange(39, 40, 8)
+	if start != 32 || end != 40 {
+		t.Fatalf("clamp end: got %d,%d", start, end)
+	}
+	if !(start <= 39 && 39 < end) {
+		t.Fatalf("end cursor not visible")
+	}
+	// capacity clamped to >=1 when total > 0
+	start, end = windowRange(3, 10, 0)
+	if end-start != 1 || !(start <= 3 && 3 < end) {
+		t.Fatalf("capacity clamp: got %d,%d", start, end)
+	}
+}

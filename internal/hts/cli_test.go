@@ -373,11 +373,10 @@ func TestSetupHarnesses(t *testing.T) {
 	}
 }
 
-func TestSyncWithoutLifecycle(t *testing.T) {
+func TestSyncIsRetired(t *testing.T) {
 	dir := tmpDir(t)
-	htsRun(t, dir, []string{"init", "--json"}, nil)
-	_, stderr, code := htsRun(t, dir, []string{"sync", "--dry-run"}, nil)
-	if code != 2 || !strings.Contains(stderr, "lifecycle is not enabled") {
+	_, stderr, code := htsRun(t, dir, []string{"sync"}, nil)
+	if code != 2 || !strings.Contains(stderr, "unknown command 'sync'") {
 		t.Fatal(code, stderr)
 	}
 }

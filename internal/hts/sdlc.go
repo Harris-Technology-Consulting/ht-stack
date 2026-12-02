@@ -128,7 +128,163 @@ func beadsPrefix(root string) string {
 
 var recipe = map[string]string{"cursor": "cursor", "claude": "claude", "codex": "codex", "t3": "cursor"}
 
-func initBeads(root string, harnessList []string) ([]string, error) {
+// looksLikeRemoteURL reports whether s is a plausible Dolt/git remote URL.
+func looksLikeRemoteURL(s string) bool {
+	return strings.Contains(s, "://") || strings.HasPrefix(s, "git@")
+}
+
+// parseBeadsDoltRemoteList extracts remote names from `bd dolt remote list` text output.
+// Ignores empty lines and prose like "No remotes configured."; accepts name + URL lines only.
+func parseBeadsDoltRemoteList(stdout string) []string {
+	var names []string
+	for _, line := range strings.Split(stdout, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		lower := strings.ToLower(line)
+		if strings.HasPrefix(lower, "no remotes") || strings.Contains(lower, "no remotes configured") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 || !looksLikeRemoteURL(fields[1]) {
+			continue
+		}
+		names = append(names, fields[0])
+	}
+	return names
+}
+
+func parseBeadsDoltRemoteListJSON(stdout string) ([]string, bool) {
+	var remotes []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(stdout)), &remotes); err != nil {
+		return nil, false
+	}
+	names := make([]string, 0, len(remotes))
+	for _, r := range remotes {
+		if r.Name != "" {
+			names = append(names, r.Name)
+		}
+	}
+	return names, true
+}
+
+func beadsDoltRemotes(root string) []string {
+	if res := runBd([]string{"dolt", "remote", "list", "--json"}, root); res.ok {
+		if names, ok := parseBeadsDoltRemoteListJSON(res.stdout); ok {
+			return names
+		}
+	}
+	res := runBd([]string{"dolt", "remote", "list"}, root)
+	if !res.ok {
+		return nil
+	}
+	return parseBeadsDoltRemoteList(res.stdout)
+}
+
+func firstCmdLine(res cmdOut) string {
+	for _, l := range strings.Split(res.stderr+"\n"+res.stdout, "\n") {
+		if s := strings.TrimSpace(l); s != "" {
+			return s
+		}
+	}
+	return "unknown error"
+}
+
+func ensureBeadsDoltRemote(root string) []string {
+	if !hasBd() || !pathExists(filepath.Join(root, ".beads", "metadata.json")) {
+		return nil
+	}
+	existing := beadsDoltRemotes(root)
+	if len(existing) > 0 {
+		return []string{"beads: dolt remote already set (" + strings.Join(existing, ", ") + ")"}
+	}
+	remote := detectForgeRemote(root)
+	if remote == nil || remote.Forge == "unknown" {
+		return []string{"beads: no git origin yet — add origin, then re-run `hts enable lifecycle` (or `bd dolt remote add origin git+ssh://git@github.com/ORG/REPO.git`)"}
+	}
+	url := doltRemoteURL(*remote)
+	if url == "" {
+		return []string{"beads: could not derive Dolt remote URL from origin"}
+	}
+	res := runBd([]string{"dolt", "remote", "add", "origin", url, "--allow-git-origin"}, root)
+	if !res.ok {
+		out := res.stderr + res.stdout
+		// bd may already have adopted origin interactively elsewhere
+		if strings.Contains(out, "already") {
+			return []string{"beads: dolt remote origin already present"}
+		}
+		// Newer bd refuses origin-matching URLs without --allow-git-origin;
+		// push -y can still adopt from git origin.
+		if strings.Contains(out, "matches the git origin") {
+			return []string{"beads: dolt remote will adopt git origin on push (" + url + ")"}
+		}
+		return []string{"beads: dolt remote add failed — " + firstCmdLine(res)}
+	}
+	return []string{"beads: dolt remote origin → " + url}
+}
+
+// ensureBeadsDoltPublish pushes beads to the Dolt remote. The first publish needs the Operator's
+// consent; headless runs never publish, so they leave a note instead.
+func ensureBeadsDoltPublish(root string, interactive bool) []string {
+	if !hasBd() || !pathExists(filepath.Join(root, ".beads", "metadata.json")) {
+		return nil
+	}
+	hasRemote := len(beadsDoltRemotes(root)) > 0
+	if !hasRemote {
+		remote := detectForgeRemote(root)
+		if remote == nil || remote.Forge == "unknown" {
+			return []string{"beads: publish skipped (no remotes)"}
+		}
+		// No configured Dolt remote yet; `bd dolt push -y` can adopt from git origin.
+	}
+	if !interactive {
+		return []string{"beads: not published (run `hts enable lifecycle` in a terminal to confirm the first publish)"}
+	}
+	ok, err := askYesNo("Publish beads to the shared remote now? Other machines and cloud agents see this backlog only after you do.", true)
+	if err != nil || !ok {
+		return []string{"beads: not published (declined); re-run `hts enable lifecycle` to publish"}
+	}
+	res := runBd([]string{"dolt", "push", "-y"}, root)
+	if res.ok {
+		return []string{"beads: published to the shared remote"}
+	}
+	if isDoltPushNoBranchError(res.stderr + "\n" + res.stdout) {
+		return doltPushNoBranchActions(currentBranchName(root))
+	}
+	return []string{"beads: publish failed — " + firstCmdLine(res) + " (check SSH/gh auth; then `hts bd sync`)"}
+}
+
+// currentBranchName returns the checkout's branch. Detached HEAD, an unborn
+// branch, or a failed lookup all fall back to "main".
+func currentBranchName(root string) string {
+	res := runGit([]string{"rev-parse", "--abbrev-ref", "HEAD"}, root)
+	name := strings.TrimSpace(res.stdout)
+	if !res.ok || name == "" || name == "HEAD" {
+		return "main"
+	}
+	return name
+}
+
+// isDoltPushNoBranchError reports whether bd says the git origin has no branch
+// yet, so the first git push must create one.
+func isDoltPushNoBranchError(text string) bool {
+	lower := strings.ToLower(text)
+	return strings.Contains(lower, "no branches") || strings.Contains(lower, "initialize the repository")
+}
+
+// doltPushNoBranchActions is the soft warning for a push blocked by an empty origin.
+func doltPushNoBranchActions(branch string) []string {
+	return []string{
+		"beads: dolt push waiting — GitHub origin has no branch yet",
+		"next: git push -u origin " + branch,
+		"then: bd dolt push -y",
+	}
+}
+
+func initBeads(root string, harnessList []string, interactive bool) ([]string, error) {
 	var actions []string
 	if pathExists(filepath.Join(root, ".beads", "metadata.json")) {
 		actions = append(actions, "beads: .beads/ already initialized")
@@ -170,6 +326,8 @@ func initBeads(root string, harnessList []string) ([]string, error) {
 			actions = append(actions, "beads: bd setup "+r+" failed — "+first)
 		}
 	}
+	actions = append(actions, ensureBeadsDoltRemote(root)...)
+	actions = append(actions, ensureBeadsDoltPublish(root, interactive)...)
 	return actions, nil
 }
 
@@ -256,6 +414,17 @@ func checkSdlc(root string) []Check {
 		checks = append(checks, makeCheck("secret:linear", "ok", "Linear API key present (value not shown)", ""))
 	} else {
 		checks = append(checks, makeCheck("secret:linear", "fail", "no Linear API key", "Create a Linear personal API key (Settings → API), then `hts init` or add linear.api_key to .beads/config.local.yaml"))
+	}
+
+	if bdOk && beadsOk {
+		remotes := beadsDoltRemotes(root)
+		if len(remotes) > 0 {
+			checks = append(checks, makeCheck("lifecycle:dolt-remote", "ok", "dolt remotes: "+strings.Join(remotes, ", "), ""))
+		} else if detectForgeRemote(root) != nil {
+			checks = append(checks, makeCheck("lifecycle:dolt-remote", "warn", "no dolt remote — cloud agents cannot share beads yet", "run `hts enable lifecycle` (wires GitHub origin) or `bd dolt remote add origin git+ssh://git@github.com/ORG/REPO.git` then `bd dolt push`"))
+		} else {
+			checks = append(checks, makeCheck("lifecycle:dolt-remote", "warn", "no git origin / dolt remote", "add `git remote add origin git@github.com:ORG/REPO.git`, then `hts enable lifecycle` and `bd dolt push`"))
+		}
 	}
 	return checks
 }

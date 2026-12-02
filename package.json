@@ -1,0 +1,39 @@
+{
+  "name": "@harris-technology-consulting/ht-stack",
+  "version": "0.1.0",
+  "description": "HT Stack CLI (hts) — Knowledge, Data, and Lifecycle for AI-process tooling",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Harris-Technology-Consulting/ht-stack.git"
+  },
+  "homepage": "https://github.com/Harris-Technology-Consulting/ht-stack",
+  "bugs": {
+    "url": "https://github.com/Harris-Technology-Consulting/ht-stack/issues"
+  },
+  "bin": {
+    "hts": "npm/bin/hts.js"
+  },
+  "files": [
+    "npm/bin/",
+    "npm/lib/",
+    "README.md"
+  ],
+  "scripts": {
+    "postinstall": "node npm/lib/postinstall.js",
+    "publish:npm": "node npm/publish.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "access": "restricted"
+  },
+  "optionalDependencies": {
+    "@harris-technology-consulting/ht-stack-darwin-arm64": "0.1.0",
+    "@harris-technology-consulting/ht-stack-darwin-x64": "0.1.0",
+    "@harris-technology-consulting/ht-stack-linux-arm64": "0.1.0",
+    "@harris-technology-consulting/ht-stack-linux-x64": "0.1.0"
+  }
+}

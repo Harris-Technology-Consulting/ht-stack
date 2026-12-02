@@ -2,6 +2,7 @@ package hts
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -38,6 +39,16 @@ func runCmd(name string, args []string, cwd string, extraEnv []string) cmdOut {
 	cmd.Stderr = &stderr
 	err := cmd.Run()
 	return cmdOut{ok: err == nil, stdout: strings.TrimSpace(stdout.String()), stderr: strings.TrimSpace(stderr.String())}
+}
+
+// runInteractive attaches the current TTY so tools like `gh auth login` can prompt.
+func runInteractive(name string, args []string, cwd string) error {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = cwd
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
 }
 
 func runGit(args []string, cwd string) cmdOut {
