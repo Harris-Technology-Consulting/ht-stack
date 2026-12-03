@@ -52,7 +52,7 @@ Interactive `hts init` (TTY, not `--headless` / `--json`) asks:
 4. Modules to enable
 5. Whether to run `hts setup <harness>`
 
-It writes preference, enables modules, optional setup, and a reusable `.hts/profile.yaml` for later `--headless -f` runs.
+It writes preference, enables modules, optional setup, and a reusable `.hts/profile.yaml` for later `--no-input --profile` runs.
 
 ## Doctor
 

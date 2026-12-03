@@ -1,6 +1,8 @@
 package hts
 
 import (
+	"io"
+	"os"
 	"regexp"
 	"strings"
 )
@@ -97,9 +99,20 @@ func parseProfile(raw string) InitProfile {
 	}
 }
 
+// loadProfileFile reads an init profile from a file, or from stdin when path is "-".
 func loadProfileFile(path string) (InitProfile, error) {
+	if path == "-" {
+		b, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return InitProfile{}, htsErr("could not read the profile from stdin: "+err.Error(), "pipe the profile in, or pass --profile <file>", 1)
+		}
+		if strings.TrimSpace(string(b)) == "" {
+			return InitProfile{}, htsErr("the profile on stdin is empty", "pipe a profile in, e.g. `cat profile.yaml | hts init --no-input --profile -`", 2)
+		}
+		return parseProfile(string(b)), nil
+	}
 	if !pathExists(path) {
-		return InitProfile{}, htsErr("profile not found: "+path, "check the -f path, or copy templates/hts/profile.yaml as a starting point", 2)
+		return InitProfile{}, htsErr("profile not found: "+path, "check the --profile path, or copy templates/hts/profile.yaml as a starting point", 2)
 	}
 	return parseProfile(readTextIfExists(path)), nil
 }

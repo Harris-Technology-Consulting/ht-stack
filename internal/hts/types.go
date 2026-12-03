@@ -6,6 +6,9 @@ type GlobalFlags struct {
 	JSON     bool
 	Headless bool
 	Help     bool
+	Print    bool
+	Quiet    bool
+	NoColor  bool
 	Cwd      string
 	Profile  string
 }
@@ -18,6 +21,10 @@ type Result struct {
 	Next     []string `json:"next,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
 	Hint     string   `json:"hint,omitempty"`
+	// Quietable marks a state-changing result whose success message --quiet may drop.
+	Quietable bool `json:"-"`
+	// Printed marks a result whose output the command already wrote to stdout.
+	Printed bool `json:"-"`
 }
 
 var knownModules = []string{

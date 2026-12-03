@@ -1,7 +1,6 @@
 package hts
 
 import (
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -184,7 +183,6 @@ func cmdDoctor(flags GlobalFlags) (Result, error) {
 	if ok {
 		res.Next = []string{"hts prime"}
 	}
-	_ = os.Stdout
 	return res, nil
 }
 

@@ -291,7 +291,7 @@ func TestHeadlessProfile(t *testing.T) {
 	dir := tmpDir(t)
 	profile := filepath.Join(dir, "profile.yaml")
 	_ = os.WriteFile(profile, []byte("ownership: client\nharness: claude\nrunner: local\nforge: github\nsetup: true\nmodules:\n  - docs\n"), 0o644)
-	stdout, stderr, code := htsRun(t, dir, []string{"init", "--headless", "-f", profile, "--json"}, nil)
+	stdout, stderr, code := htsRun(t, dir, []string{"init", "--headless", "--profile", profile, "--json"}, nil)
 	if code != 0 {
 		t.Fatal(code, stdout, stderr)
 	}
@@ -327,7 +327,7 @@ func TestMultiHarnessProfile(t *testing.T) {
 	dir := tmpDir(t)
 	profile := filepath.Join(dir, "profile.yaml")
 	_ = os.WriteFile(profile, []byte("ownership: client\nharnesses: [cursor, claude]\nsetup: true\nmodules:\n  - docs\n"), 0o644)
-	stdout, _, code := htsRun(t, dir, []string{"init", "--headless", "-f", profile, "--json"}, nil)
+	stdout, _, code := htsRun(t, dir, []string{"init", "--headless", "--profile", profile, "--json"}, nil)
 	if code != 0 {
 		t.Fatal(stdout)
 	}
@@ -378,6 +378,9 @@ func TestSyncIsRetired(t *testing.T) {
 	_, stderr, code := htsRun(t, dir, []string{"sync"}, nil)
 	if code != 2 || !strings.Contains(stderr, "unknown command 'sync'") {
 		t.Fatal(code, stderr)
+	}
+	if !strings.Contains(stderr, "hts bd sync") {
+		t.Fatalf("a removed command should say what replaced it: %s", stderr)
 	}
 }
 
@@ -437,7 +440,7 @@ func TestDoctorPrimeKnowledge(t *testing.T) {
 	if !ok {
 		t.Fatal(stdout)
 	}
-	prime, _, _ := htsRun(t, dir, []string{"prime"}, nil)
+	prime, _, _ := htsRun(t, dir, []string{"prime", "--print"}, nil)
 	if !strings.Contains(prime, "knowledge/index.md") {
 		t.Fatal(prime)
 	}
@@ -514,7 +517,7 @@ func TestProfileLinearTeam(t *testing.T) {
 	head := run("git", "rev-parse", "HEAD")
 	profile := filepath.Join(dir, "profile.yaml")
 	_ = os.WriteFile(profile, []byte("ownership: client\nharnesses: [claude]\nlinear:\n  team_id: \"team-uuid-123\"\nstore:\n  type: \"none\"\nsetup: false\nmodules:\n  - sdlc\n  - docs\n"), 0o644)
-	stdout, stderr, code := htsRun(t, dir, []string{"init", "--headless", "-f", profile, "--json"}, nil)
+	stdout, stderr, code := htsRun(t, dir, []string{"init", "--headless", "--profile", profile, "--json"}, nil)
 	if code != 0 {
 		t.Fatal(code, stdout, stderr)
 	}

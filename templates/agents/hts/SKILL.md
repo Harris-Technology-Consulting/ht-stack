@@ -11,7 +11,7 @@ Prefer the `hts` CLI over inventing parallel setup scripts.
 
 ```bash
 hts doctor
-hts prime
+hts prime --print
 ```
 
 ## Common flow
@@ -27,7 +27,7 @@ hts discover       # if needs are unclear
 
 - Secrets stay out of git (`.beads/config.local.yaml`, host secret stores).
 - Do not vendor the `ht-stack` factory into client apps — only `hts.stack.yaml` + harness files.
-- Use `--json` / `--headless` for agents and CI.
+- Use `--json` / `--no-input` (alias `--headless`) for agents and CI.
 - With `lifecycle` enabled, beads (`bd`) is the agent issue tracker. Run it as `hts bd <args>`. `hts bd` is `bd` with the same arguments, except that it refuses to move the backlog while the checkout is halted or before `hts init` has set up the shared remote.
 - Replica sync: run `hts bd sync` when you start, after you claim, and after you create or close an issue.
 - Claim: run `hts bd update <id> --claim` (or `hts bd ready --claim`), then `hts bd sync`, then `hts bd show <id> --json`. The claim counts only once `assignee` in that output is you.

@@ -183,16 +183,16 @@ func TestClearHaltRemovesMarkerWhenSettled(t *testing.T) {
 }
 
 // Everything after `bd` belongs to bd, including flags that hts would otherwise consume.
-func TestParseGlobalPassesBdArgumentsThrough(t *testing.T) {
-	flags, command, args, err := parseGlobal([]string{"bd", "list", "--json", "--headless"})
+func TestParseInvocationPassesBdArgumentsThrough(t *testing.T) {
+	inv, err := parseInvocation([]string{"bd", "list", "--json", "--headless"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if command != "bd" || !reflect.DeepEqual(args, []string{"list", "--json", "--headless"}) {
-		t.Fatalf("command=%q args=%v", command, args)
+	if inv.Command != "bd" || !reflect.DeepEqual(inv.Args, []string{"list", "--json", "--headless"}) {
+		t.Fatalf("command=%q args=%v", inv.Command, inv.Args)
 	}
-	if flags.JSON || flags.Headless {
-		t.Fatalf("hts consumed bd flags: %+v", flags)
+	if inv.Flags.JSON || inv.Flags.Headless {
+		t.Fatalf("hts consumed bd flags: %+v", inv.Flags)
 	}
 }
 

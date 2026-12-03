@@ -9,8 +9,11 @@ import (
 
 type painter struct{ on bool }
 
+// colorDisabledByUser is set by --no-color.
+var colorDisabledByUser bool
+
 func newPainter(f *os.File) painter {
-	if os.Getenv("NO_COLOR") != "" {
+	if colorDisabledByUser || os.Getenv("NO_COLOR") != "" || os.Getenv("HTS_NO_COLOR") != "" {
 		return painter{}
 	}
 	if os.Getenv("TERM") == "dumb" {
@@ -41,3 +44,13 @@ var (
 	out  = newPainter(os.Stdout)
 	errc = newPainter(os.Stderr)
 )
+
+// configureColor re-reads the color decision once flags are known (--no-color).
+func configureColor(noColor bool) {
+	colorDisabledByUser = noColor
+	out = newPainter(os.Stdout)
+	errc = newPainter(os.Stderr)
+}
+
+func stdoutIsTTY() bool { return term.IsTerminal(int(os.Stdout.Fd())) }
+func stderrIsTTY() bool { return term.IsTerminal(int(os.Stderr.Fd())) }

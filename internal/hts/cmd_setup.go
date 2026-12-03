@@ -13,12 +13,7 @@ var knowledgeBlock = "<!-- " + knowledgeMark + " -->\n" +
 
 func parseHarnesses(args []string) ([]string, error) {
 	var names []string
-	for _, a := range args {
-		if strings.HasPrefix(a, "-") {
-			continue
-		}
-		names = append(names, a)
-	}
+	names = append(names, args...)
 	if len(names) == 0 {
 		return nil, usageError("missing harness", "usage: hts setup <"+strings.Join(harnesses, "|")+"> [more…]")
 	}
@@ -26,7 +21,11 @@ func parseHarnesses(args []string) ([]string, error) {
 	var out []string
 	for _, n := range names {
 		if !inList(harnesses, n) {
-			return nil, usageError("unknown harness '"+n+"'", "known harnesses: "+strings.Join(harnesses, ", "))
+			hint := "known harnesses: " + strings.Join(harnesses, ", ")
+			if guess := closest(n, harnesses); guess != "" {
+				hint = "did you mean `" + guess + "`? " + hint
+			}
+			return nil, usageError("unknown harness '"+n+"'", hint)
 		}
 		if !seen[n] {
 			seen[n] = true
@@ -115,7 +114,7 @@ func cmdSetup(flags GlobalFlags, args []string) (Result, error) {
 		lines = append(lines, "  "+out.Dim("·")+" "+w)
 	}
 	return Result{
-		OK: true, Command: "setup", Message: strings.Join(lines, "\n"),
+		OK: true, Command: "setup", Quietable: true, Message: strings.Join(lines, "\n"),
 		Data: map[string]any{"root": root, "harnesses": harnessList, "written": uniq},
 		Next: []string{"hts prime", "hts doctor"},
 	}, nil

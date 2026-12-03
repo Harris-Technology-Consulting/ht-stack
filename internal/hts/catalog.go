@@ -237,7 +237,7 @@ func ensureWarehouseIndexLink(indexPath string) {
 	if raw == "" || strings.Contains(raw, warehouseSliver) {
 		return
 	}
-	block := "\n## Warehouse\n\n- [Catalog](" + warehouseSliver + ") — generated from INFORMATION_SCHEMA. Re-run `hts discover` to refresh.\n"
+	block := warehouseIndexBlock()
 	if !strings.HasSuffix(raw, "\n") {
 		raw += "\n"
 	}
@@ -297,6 +297,8 @@ func discoverWarehouse(root string) (sliver string, tables int, err error) {
 	if cfg == nil {
 		return "", 0, nil
 	}
+	stop := spin("Scanning warehouse catalog (" + cfg.Engine + ")…")
+	defer stop()
 	if err := prepareCatalog(root, *cfg); err != nil {
 		return "", 0, err
 	}
@@ -327,4 +329,9 @@ func prepareCatalog(root string, cfg DataConfig) error {
 	}
 	ensureDir(filepath.Dir(db))
 	return duckdbExecFile(root, db, seed)
+}
+
+// warehouseIndexBlock is the link that discover appends to knowledge/index.md.
+func warehouseIndexBlock() string {
+	return "\n## Warehouse\n\n- [Catalog](" + warehouseSliver + ") — generated from INFORMATION_SCHEMA. Re-run `hts discover` to refresh.\n"
 }

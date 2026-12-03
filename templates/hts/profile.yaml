@@ -1,4 +1,4 @@
-# Example headless profile for: hts init --headless -f profile.yaml
+# Example headless profile for: hts init --no-input --profile profile.yaml
 target: "."
 engagement: existing
 ownership: client

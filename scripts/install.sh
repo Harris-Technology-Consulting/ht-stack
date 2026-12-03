@@ -43,21 +43,21 @@ install_binary() {
 }
 
 
-token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
-if [[ -z "$token" ]] && command -v gh >/dev/null 2>&1; then
+# A token is only needed if the repo is private. It comes from `gh` (which also honors GH_TOKEN),
+# never from this script's own environment, and it never goes on a command line or into a URL:
+# command lines show up in `ps`, and URLs get saved into .git/config.
+token=""
+if command -v gh >/dev/null 2>&1; then
   token="$(gh auth token 2>/dev/null || true)"
 fi
 
-api_auth=()
-asset_auth=()
+auth_args=()
 if [[ -n "$token" ]]; then
-  api_auth=(-H "Authorization: Bearer ${token}" -H "Accept: application/vnd.github+json")
-  asset_auth=(-H "Authorization: Bearer ${token}" -H "Accept: application/octet-stream")
-else
-  api_auth=(-H "Accept: application/vnd.github+json")
+  (umask 077; printf 'Authorization: Bearer %s\n' "$token" > "$tmpdir/auth-header")
+  auth_args=(-H "@$tmpdir/auth-header")
 fi
 
-echo "hts install: repo=${REPO} version=${VERSION} asset=${asset}"
+echo "hts install: looking for ${asset} (${REPO}, ${VERSION})"
 
 download_release() {
   local api json url
@@ -66,27 +66,17 @@ download_release() {
   else
     api="https://api.github.com/repos/${REPO}/releases/tags/${VERSION}"
   fi
-  json="$(curl -fsSL "${api_auth[@]}" "$api" 2>/dev/null || true)"
+  json="$(curl -fsSL ${auth_args[@]+"${auth_args[@]}"} -H "Accept: application/vnd.github+json" "$api" 2>/dev/null || true)"
   if [[ -z "$json" ]]; then
     return 1
   fi
-  # Prefer browser_download_url (public); fall back to API asset url (needs auth for private)
-  url="$(printf '%s' "$json" | python3 -c "
-import sys, json
-r=json.load(sys.stdin)
-for a in r.get('assets', []):
-  if a.get('name') in ('${asset}', '${asset}.tar.gz'):
-    print(a.get('browser_download_url') or a.get('url') or '')
-    break
-")"
+  # Find this platform's asset in the release JSON. No python or jq needed.
+  url="$(printf '%s' "$json" | grep -o "\"browser_download_url\": *\"[^\"]*/${asset}\"" | head -n 1 | sed -E 's/.*"(https[^"]*)"$/\1/' || true)"
   if [[ -z "$url" ]]; then
     return 1
   fi
-  if [[ "$url" == https://api.github.com/* ]]; then
-    curl -fsSL "${asset_auth[@]}" "$url" -o "$tmpdir/$asset"
-  else
-    curl -fsSL "$url" -o "$tmpdir/$asset"
-  fi
+  echo "hts install: downloading ${url##*/}"
+  curl -fsSL ${auth_args[@]+"${auth_args[@]}"} "$url" -o "$tmpdir/$asset"
 }
 
 install_from_source() {
@@ -103,20 +93,27 @@ install_from_source() {
   mkdir -p "$(dirname "$persist")"
   rm -rf "$persist"
   local branch="${HTS_BRANCH:-master}"
-  local clone_url
+  # Let gh supply credentials when it is signed in; otherwise clone anonymously (public repo).
   if [[ -n "$token" ]]; then
-    clone_url="https://x-access-token:${token}@github.com/${REPO}.git"
+    gh repo clone "$REPO" "$persist" -- --depth 1 --branch "$branch"
   else
-    clone_url="https://github.com/${REPO}.git"
+    git clone --depth 1 --branch "$branch" "https://github.com/${REPO}.git" "$persist"
   fi
-  git clone --depth 1 --branch "$branch" "$clone_url" "$persist"
 
 
   (cd "$persist" && CGO_ENABLED=0 go build -ldflags="-s -w" -o "$tmpdir/hts-built" ./cmd/hts)
   install_binary "$tmpdir/hts-built"
   echo "hts install: installed binary to $INSTALL_DIR/hts"
-  echo "hts install: ensure $INSTALL_DIR is on PATH"
   "$INSTALL_DIR/hts" version || true
+}
+
+print_footer() {
+  case ":$PATH:" in
+    *":$INSTALL_DIR:"*) ;;
+    *) echo "hts install: $INSTALL_DIR is not on your PATH. Add it to your shell profile." >&2 ;;
+  esac
+  echo "hts install: next, run \`hts init\` in a repo. Help: \`hts --help\`"
+  echo "hts install: to uninstall, run: rm -f \"$INSTALL_DIR/hts\" && rm -rf \"${HTS_HOME:-$HOME/.hts}\""
 }
 
 if download_release; then
@@ -126,3 +123,4 @@ if download_release; then
 else
   install_from_source
 fi
+print_footer

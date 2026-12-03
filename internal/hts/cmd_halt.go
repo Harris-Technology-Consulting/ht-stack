@@ -18,6 +18,7 @@ func cmdHalt(flags GlobalFlags, args []string) (Result, error) {
 			OK: true, Command: "halt",
 			Message: fmt.Sprintf("Replica halted since %s. Read %s", m.HaltedAt, m.Report),
 			Data:    map[string]any{"halted": true, "halted_at": m.HaltedAt, "report": m.Report},
+			Next:    []string{"Settle the conflicts (see the report), then run `hts halt clear`"},
 		}, nil
 	case len(args) == 1 && args[0] == "clear":
 		msg, err := clearReplicaHalt(root, func() (conflictState, error) { return bdConflictsList(root) })

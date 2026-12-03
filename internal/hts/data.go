@@ -103,22 +103,7 @@ func ensureDataScaffold(root string) (created []string, config DataConfig) {
 		created = append(created, p)
 	}
 	enrichDoc := filepath.Join(root, "docs", "data-enrichment.md")
-	if writeFileIfAbsent(enrichDoc, strings.Join([]string{
-		"# Data enrichment",
-		"",
-		"Raw data stays in your warehouse.",
-		"HT Stack adds enrichment in a dedicated schema (see `.hts/data.yaml` → `schema_enrich`, default `HT_ENRICHED`).",
-		"",
-		"Do not copy this data into an HT Stack-owned warehouse.",
-		"",
-		"## Next",
-		"",
-		"1. Fill `.hts/data.yaml` pointers (account/host/database/schemas).",
-		"2. Put credentials in `.hts/secrets.env` (see secrets.env.example).",
-		"3. Run `hts discover` to scan INFORMATION_SCHEMA into knowledge/warehouse.md.",
-		"4. SQL that writes new tables should land in `schema_enrich` only.",
-		"",
-	}, "\n")) == "created" {
+	if writeFileIfAbsent(enrichDoc, dataEnrichmentBody()) == "created" {
 		created = append(created, enrichDoc)
 	}
 	if c := loadDataConfig(root); c != nil {
@@ -142,4 +127,25 @@ func dataSecretEnvKeys(engine string) []string {
 	default:
 		return []string{"DATA_API_URL", "DATA_API_TOKEN"}
 	}
+}
+
+// dataEnrichmentBody is the docs/data-enrichment.md that `hts enable data` writes. Uninstall compares
+// against it to tell an unchanged copy from one the user edited.
+func dataEnrichmentBody() string {
+	return strings.Join([]string{
+		"# Data enrichment",
+		"",
+		"Raw data stays in your warehouse.",
+		"HT Stack adds enrichment in a dedicated schema (see `.hts/data.yaml` → `schema_enrich`, default `HT_ENRICHED`).",
+		"",
+		"Do not copy this data into an HT Stack-owned warehouse.",
+		"",
+		"## Next",
+		"",
+		"1. Fill `.hts/data.yaml` pointers (account/host/database/schemas).",
+		"2. Put credentials in `.hts/secrets.env` (see secrets.env.example).",
+		"3. Run `hts discover` to scan INFORMATION_SCHEMA into knowledge/warehouse.md.",
+		"4. SQL that writes new tables should land in `schema_enrich` only.",
+		"",
+	}, "\n")
 }

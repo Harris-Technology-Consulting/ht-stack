@@ -17,6 +17,11 @@ func printError(message, hint string) {
 	}
 }
 
+// progressOn is set by Main. It is true when a person is watching: stderr is a terminal and neither
+// --json nor --quiet was given. Spinners and progress lines (see spin) only appear then, so pipes,
+// CI logs, and agents see nothing extra.
+var progressOn bool
+
 func emitJSON(v any) {
 	b, _ := json.MarshalIndent(v, "", "  ")
 	fmt.Println(string(b))
@@ -33,6 +38,9 @@ func emit(flags GlobalFlags, result Result) int {
 	}
 	for _, w := range result.Warnings {
 		warn(w)
+	}
+	if result.Printed || (flags.Quiet && result.OK && result.Quietable) {
+		return code
 	}
 	fmt.Println(result.Message)
 	if len(result.Next) > 0 {

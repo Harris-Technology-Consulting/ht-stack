@@ -90,7 +90,7 @@ func saveBeadsLocal(root string, values map[string]string) (string, error) {
 	for k, v := range nonEmpty(values) {
 		sections["linear"][k] = v
 	}
-	writeText(p, serializeSections("# Local beads overrides — gitignored. Holds personal tokens; never commit.", sections, false))
+	writeSecret(p, serializeSections("# Local beads overrides — gitignored. Holds personal tokens; never commit.", sections, false))
 	return p, nil
 }
 
@@ -247,7 +247,9 @@ func ensureBeadsDoltPublish(root string, interactive bool) []string {
 	if err != nil || !ok {
 		return []string{"beads: not published (declined); re-run `hts enable lifecycle` to publish"}
 	}
+	stop := spin("Publishing beads to the shared remote…")
 	res := runBd([]string{"dolt", "push", "-y"}, root)
+	stop()
 	if res.ok {
 		return []string{"beads: published to the shared remote"}
 	}
@@ -289,8 +291,10 @@ func initBeads(root string, harnessList []string, interactive bool) ([]string, e
 	if pathExists(filepath.Join(root, ".beads", "metadata.json")) {
 		actions = append(actions, "beads: .beads/ already initialized")
 	} else {
+		stop := spin("Initializing beads…")
 		before := runGit([]string{"rev-parse", "--verify", "-q", "HEAD"}, root).stdout
 		res := runBd([]string{"init", "--non-interactive", "--init-if-missing", "--skip-agents", "--skip-hooks", "--prefix", beadsPrefix(root)}, root)
+		stop()
 		if !res.ok {
 			if strings.Contains(res.stderr, "executable file not found") || strings.Contains(res.stderr, "not found") {
 				return nil, htsErr("`bd` (beads) is not installed or not on PATH", "install beads: curl -fsSL https://raw.githubusercontent.com/steveyegge/beads/main/scripts/install.sh | bash", 1)
@@ -318,7 +322,9 @@ func initBeads(root string, harnessList []string, interactive bool) ([]string, e
 			continue
 		}
 		seen[r] = true
+		stop := spin("Setting up beads for " + r + "…")
 		res := runBd([]string{"setup", r}, root)
+		stop()
 		if res.ok {
 			actions = append(actions, "beads: agent guidance for "+r)
 		} else {
@@ -326,7 +332,10 @@ func initBeads(root string, harnessList []string, interactive bool) ([]string, e
 			actions = append(actions, "beads: bd setup "+r+" failed — "+first)
 		}
 	}
-	actions = append(actions, ensureBeadsDoltRemote(root)...)
+	stopRemote := spin("Checking the beads remote…")
+	remoteActions := ensureBeadsDoltRemote(root)
+	stopRemote()
+	actions = append(actions, remoteActions...)
 	actions = append(actions, ensureBeadsDoltPublish(root, interactive)...)
 	return actions, nil
 }
@@ -341,6 +350,8 @@ var linearStateDefaults = map[string]string{
 }
 
 func applyLinearConfig(root string) ([]string, error) {
+	stop := spin("Configuring Linear sync…")
+	defer stop()
 	fields := loadLinearFields(root)
 	var actions []string
 	for _, f := range linearFields {
@@ -399,7 +410,7 @@ func checkSdlc(root string) []Check {
 	if teamOk {
 		checks = append(checks, makeCheck("lifecycle:linear", "ok", "Linear team configured", ""))
 	} else {
-		checks = append(checks, makeCheck("lifecycle:linear", "fail", "Linear team ID missing", "Sign up at https://linear.app/signup if needed. Then set team_id under `linear:` in .hts/lifecycle.yaml (and API key in .beads/config.local.yaml)."))
+		checks = append(checks, makeCheck("lifecycle:linear", "fail", "Linear team ID missing", "Sign up at https://linear.app/signup if needed. Then run `hts config set linear.team_id <uuid>`."))
 	}
 	tokenOk := local[linearToken.Key] != ""
 	if !tokenOk {
@@ -413,7 +424,7 @@ func checkSdlc(root string) []Check {
 	if tokenOk {
 		checks = append(checks, makeCheck("secret:linear", "ok", "Linear API key present (value not shown)", ""))
 	} else {
-		checks = append(checks, makeCheck("secret:linear", "fail", "no Linear API key", "Create a Linear personal API key (Settings → API), then `hts init` or add linear.api_key to .beads/config.local.yaml"))
+		checks = append(checks, makeCheck("secret:linear", "fail", "no Linear API key", "Create a Linear personal API key (Settings → API), then run `hts config set linear.api_key` (it prompts, so the key stays out of shell history)"))
 	}
 
 	if bdOk && beadsOk {

@@ -131,16 +131,29 @@ func cmdPrime(flags GlobalFlags) (Result, error) {
 		"",
 	}, "\n")
 
-	if !flags.JSON {
+	if flags.JSON {
+		return Result{OK: true, Command: "prime", Message: "HT Stack context ready", Data: map[string]any{
+			"root": root, "enabledModules": enabled, "preference": preference, "data": data, "context": context,
+		}}, nil
+	}
+
+	// Copy only for a person at a terminal. Piped or redirected stdout means a script or agent
+	// wants the text, so print it instead (`hts prime | pbcopy` works, and stdout stays data).
+	if flags.Print || !stdoutIsTTY() {
 		fmt.Print(context)
 		if !strings.HasSuffix(context, "\n") {
 			fmt.Println()
 		}
-		return Result{OK: true, Command: "prime", Message: "(printed)", Data: map[string]any{
+		return Result{OK: true, Command: "prime", Printed: true, Message: "(printed)", Data: map[string]any{
 			"root": root, "enabledModules": enabled, "preference": preference, "data": data, "chars": len(context),
 		}}, nil
 	}
-	return Result{OK: true, Command: "prime", Message: "HT Stack context ready", Data: map[string]any{
-		"root": root, "enabledModules": enabled, "preference": preference, "data": data, "context": context,
+
+	if err := copyToClipboard(context); err != nil {
+		return Result{}, err
+	}
+	msg := fmt.Sprintf("HT Stack context copied to clipboard (%d chars). Paste it into your agent chat, or run `hts prime --print` to see it here.", len(context))
+	return Result{OK: true, Command: "prime", Message: msg, Data: map[string]any{
+		"root": root, "enabledModules": enabled, "preference": preference, "data": data, "chars": len(context), "copied": true,
 	}}, nil
 }

@@ -6,6 +6,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
+	"syscall"
+
+	"golang.org/x/term"
 )
 
 // bdMovesBacklog reports whether a bd invocation sends or receives the shared backlog.
@@ -59,23 +63,54 @@ func runBdPassthrough(flags GlobalFlags, args []string) int {
 		return fail(flags, "bd", err)
 	}
 
-	var buf bytes.Buffer
+	isSync := len(args) > 0 && args[0] == "sync"
 	cmd := exec.Command("bd", args...)
 	cmd.Dir = root
-	cmd.Env = bdEnv()
+	cmd.Env = bdPassthroughEnv()
 	cmd.Stdin = os.Stdin
-	cmd.Stdout = io.MultiWriter(os.Stdout, &buf)
-	cmd.Stderr = io.MultiWriter(os.Stderr, &buf)
+	// Give bd the real terminal so its colors, progress, and prompts behave as they do when run
+	// directly. Only `bd sync` is captured (and tee'd), because a conflict report needs its output.
+	var buf bytes.Buffer
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if isSync {
+		cmd.Stdout = io.MultiWriter(os.Stdout, &buf)
+		cmd.Stderr = io.MultiWriter(os.Stderr, &buf)
+	}
+
+	// Ctrl-C reaches bd directly (same process group); hts must outlive it to report bd's exit code.
+	// Termination signals sent to hts alone are forwarded.
+	sigs := make(chan os.Signal, 4)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(sigs)
+
 	code := 0
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Start(); err != nil {
+		return fail(flags, "bd", htsErr("could not run bd: "+err.Error(), "", 1))
+	}
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case s := <-sigs:
+				if s != syscall.SIGINT {
+					_ = cmd.Process.Signal(s)
+				}
+			case <-done:
+				return
+			}
+		}
+	}()
+	err := cmd.Wait()
+	close(done)
+	if err != nil {
 		var ee *exec.ExitError
 		if !errors.As(err, &ee) {
 			return fail(flags, "bd", htsErr("could not run bd: "+err.Error(), "", 1))
 		}
-		code = ee.ExitCode()
+		code = exitCodeOf(ee)
 	}
 
-	if len(args) > 0 && args[0] == "sync" && code == bdSyncConflict {
+	if isSync && code == bdSyncConflict {
 		m, ids, err := recordHalt(root, code, buf.String())
 		if err != nil {
 			return fail(flags, "bd", err)
@@ -99,4 +134,22 @@ func joinIDs(ids []string) string {
 		out += id
 	}
 	return out
+}
+
+// exitCodeOf maps a finished process to a shell-style exit code: its own code, or 128+signal when
+// a signal killed it (ExitCode alone reports -1 there, which would exit as 255).
+func exitCodeOf(ee *exec.ExitError) int {
+	if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		return 128 + int(ws.Signal())
+	}
+	return ee.ExitCode()
+}
+
+// bdPassthroughEnv is bd's environment for `hts bd`. bd is only forced non-interactive when there
+// is no terminal on stdin; a person at a terminal keeps bd's prompts.
+func bdPassthroughEnv() []string {
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		return os.Environ()
+	}
+	return bdEnv()
 }

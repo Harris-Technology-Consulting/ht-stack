@@ -3,8 +3,6 @@
 *.db
 .beads-credential-key
 .beads/proxieddb/
-.beads/.env
-.beads/config.local.yaml
 *.gate.lock*
 
 # HT Stack CLI
@@ -12,8 +10,6 @@ node_modules/
 .beads/hts-replica/
 dist/
 /hts
-.hts/secrets.env
-.hts/discovery/intake.md
 
 # Local restored chat dumps (not product)
 .cursor/restored-from-htc-stack/
@@ -25,4 +21,3 @@ dist/
 # npm publish staging (binaries stay in dist/ / Releases)
 npm/platforms/
 npm/vendor/
-

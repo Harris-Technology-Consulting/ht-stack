@@ -31,8 +31,12 @@ func cmdDiscover(flags GlobalFlags) (Result, error) {
 		}
 	}
 
+	headline := "Found existing docs and linked them from knowledge/."
+	if len(existing) == 0 {
+		headline = "No existing docs found. knowledge/ is ready to fill."
+	}
 	parts := []string{
-		"Found existing docs and linked them from knowledge/.",
+		headline,
 		"",
 		"Config: " + cfg,
 		"Index:  " + idx,
@@ -43,7 +47,7 @@ func cmdDiscover(flags GlobalFlags) (Result, error) {
 	}
 	parts = append(parts, "", "Re-run after more docs show up, or when the warehouse schema changes.")
 	res := Result{
-		OK: true, Command: "discover", Message: strings.Join(parts, "\n"),
+		OK: true, Command: "discover", Quietable: true, Message: strings.Join(parts, "\n"),
 		Data: map[string]any{
 			"root": root, "configPath": cfg, "indexPath": idx, "existing": existing,
 			"headless": flags.Headless, "profile": nilIfEmpty(flags.Profile),

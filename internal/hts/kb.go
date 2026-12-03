@@ -222,7 +222,7 @@ func saveSecretEnv(root, key, value string) string {
 		}
 		lines = append(lines, key+"="+value, "")
 	}
-	writeText(p, strings.Join(lines, "\n"))
+	writeSecret(p, strings.Join(lines, "\n"))
 	return p
 }
 

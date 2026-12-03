@@ -168,8 +168,9 @@ func askLinear(root string) (fields, local map[string]string, err error) {
 			}
 			fmt.Println(out.Yellow("  API key required for this option (or go back and pick Skip / Team ID)."))
 		}
-		fmt.Println(out.Dim("  Fetching teams from Linear…"))
+		stop := spin("Fetching teams from Linear…")
 		teams, e := fetchLinearTeams(key)
+		stop()
 		if e != nil {
 			fmt.Println(out.Yellow("  " + e.Error()))
 			if he, ok := e.(*HtsError); ok && he.Hint != "" {
@@ -260,6 +261,10 @@ func cmdInit(flags GlobalFlags) (Result, error) {
 	interactive := canPrompt(flags)
 	var plan InitProfile
 	var err error
+	var initWarnings []string
+	if !interactive && flags.Profile == "" {
+		initWarnings = append(initWarnings, "not running interactively and no --profile given: using defaults (client ownership, cursor harness, no modules). Pass --profile <file> to choose, or run `hts init` in a terminal")
+	}
 	if interactive {
 		existingPref := loadPreference(flags.Cwd)
 		if existingPref != nil {
@@ -371,7 +376,7 @@ func cmdInit(flags GlobalFlags) (Result, error) {
 		}
 	}
 
-	var warnings []string
+	warnings := initWarnings
 	plan.Modules = normalizeModules(plan.Modules)
 	if contains(plan.Modules, "lifecycle") && someTrue(plan.LinearFields) {
 		createdFiles = append(createdFiles, saveLinearFields(root, plan.LinearFields))
@@ -458,6 +463,10 @@ func cmdInit(flags GlobalFlags) (Result, error) {
 	}
 	lines = append(lines, "ownership="+preference.Ownership+" harnesses="+strings.Join(preference.Harnesses, ",")+" runner="+preference.Runner)
 	lines = append(lines, "You own the data. Enrichment and apps run in your environment.")
+	if wrote := writtenFileLines(root, createdFiles); len(wrote) > 0 {
+		lines = append(lines, "", out.Bold("Files written:"))
+		lines = append(lines, wrote...)
+	}
 	lines = append(lines, followUps...)
 	lines = append(lines, "", out.Bold("Secrets checklist")+out.Dim(" (values never committed):"),
 		"  - Linear API key → .beads/config.local.yaml  (https://linear.app/signup)",
@@ -476,7 +485,7 @@ func cmdInit(flags GlobalFlags) (Result, error) {
 		engagement = nil
 	}
 	return Result{
-		OK: true, Command: "init", Message: strings.Join(lines, "\n"), Warnings: warnings,
+		OK: true, Command: "init", Quietable: true, Message: strings.Join(lines, "\n"), Warnings: warnings,
 		Data: map[string]any{
 			"root": root, "gitCreated": created, "manifestCreated": !hadManifest,
 			"createdFiles": createdFiles, "preference": preference, "engagement": engagement,
@@ -485,6 +494,26 @@ func cmdInit(flags GlobalFlags) (Result, error) {
 		},
 		Next: next,
 	}, nil
+}
+
+// writtenFileLines lists the files init created or updated, relative to root, so the Operator can
+// see exactly what changed on disk. Pseudo-entries such as "enable: ..." are skipped.
+func writtenFileLines(root string, created []string) []string {
+	var lines []string
+	for _, c := range created {
+		if strings.HasPrefix(c, "enable:") {
+			continue
+		}
+		path, note := c, ""
+		if i := strings.Index(c, " ("); i > 0 {
+			path, note = c[:i], c[i:]
+		}
+		if rel, err := filepath.Rel(root, path); err == nil && !strings.HasPrefix(rel, "..") {
+			path = rel
+		}
+		lines = append(lines, "  "+path+out.Dim(note))
+	}
+	return lines
 }
 
 func absPath(p string) string {

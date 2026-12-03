@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
 func setGitOrigin(root, url string) error {
@@ -100,13 +101,15 @@ func listGitHubRepos(limit int) ([]ghRepo, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	res := runCmd("gh", []string{
+	stop := spin("Fetching your GitHub repos…")
+	res := runCmdTimeout("gh", []string{
 		"api", "user/repos",
 		"--method", "GET",
 		"-f", fmt.Sprintf("per_page=%d", limit),
 		"-f", "sort=updated",
 		"-f", "affiliation=owner,collaborator,organization_member",
-	}, "", nil)
+	}, "", nil, networkTimeout(30*time.Second))
+	stop()
 	if !res.ok {
 		detail := res.stderr
 		if detail == "" {

@@ -5,11 +5,12 @@ import "strings"
 func parseModules(args []string) ([]string, error) {
 	var mods []string
 	for _, a := range args {
-		if strings.HasPrefix(a, "-") {
-			continue
-		}
 		if !isKnownModule(a) {
-			return nil, usageError("unknown module '"+a+"'", "known modules: knowledge, data, lifecycle")
+			hint := "known modules: knowledge, data, lifecycle"
+			if guess := closest(a, []string{"knowledge", "data", "lifecycle"}); guess != "" {
+				hint = "did you mean `" + guess + "`? " + hint
+			}
+			return nil, usageError("unknown module '"+a+"'", hint)
 		}
 		mods = append(mods, a)
 	}
@@ -35,7 +36,7 @@ func enableLifecycle(root string, warnings *[]string, interactive bool) ([]strin
 	}
 	actions = append(actions, lin...)
 	if loadLinearFields(root)["team_id"] == "" {
-		*warnings = append(*warnings, "lifecycle: Linear team ID not set yet — https://linear.app/signup then set team_id in .hts/lifecycle.yaml")
+		*warnings = append(*warnings, "lifecycle: Linear team ID not set yet — https://linear.app/signup, then `hts config set linear.team_id <uuid>`")
 	}
 	return actions, nil
 }
@@ -114,7 +115,7 @@ func cmdEnable(flags GlobalFlags, args []string) (Result, error) {
 		lines = append(lines, "  "+out.Dim("·")+" "+a)
 	}
 	return Result{
-		OK: true, Command: "enable", Message: strings.Join(lines, "\n"), Warnings: warnings,
+		OK: true, Command: "enable", Quietable: true, Message: strings.Join(lines, "\n"), Warnings: warnings,
 		Data: map[string]any{
 			"root": root, "modules": modules, "actions": actions,
 			"planned": planned, "warnings": warnings, "manifest": path,
